@@ -363,7 +363,7 @@ Forêt, **7 classes** (surfaces du département) : feuillus mélangés et autres
 
 À surveiller : Sentinel-2C (+0,02 de NDVI et +0,04 de NDMI pour le pin, 9 scènes de 2025) et le NDMI des pins, qui monte de 0,20 à 0,28 de 2018 à 2025 sans saut à un changement de baseline (celui des chênes est plat) ; le contrôle de dérive suit le NDMI comme le NDVI.
 
-**Reste ouvert, hors D15** (D17, avec la première série) : seuils des trois règles de classes ; nombre minimal de dates valides par pixel et part de pixels valides par zone et par classe ; test de l'hypothèse « hiver sans crue, été sec » avec les nappes et les arrêtés ; mois publiés ; sensibilité du masque d'eau permanente (seuil de 50 %, année par année) ; contrôle de marée avec les crues d'hiver. **Conditions** : licence des couches de l'EPMP à confirmer avant toute communication externe et avant de publier la crue par régime (Q17, considérée comme utilisable pour le prototype) ; `LICENCE-DONNEES.md` à jour à la mise en œuvre.
+**Reste ouvert, hors D15** (D18) : (seuils des règles de classes, dates minimales, publication : décidés par D17) ; test de l'hypothèse « hiver sans crue, été sec » avec les nappes et les arrêtés ; sensibilité du masque d'eau permanente (seuil de 50 %, année par année) ; contrôle de marée avec les crues d'hiver. **Conditions** : licence des couches de l'EPMP à confirmer avant toute communication externe et avant de publier la crue par régime (Q17, considérée comme utilisable pour le prototype) ; `LICENCE-DONNEES.md` à jour à la mise en œuvre.
 
 ## D16 — Crue Sentinel-1 : référence sèche fixe, hiver complet de décembre à mars
 
@@ -390,6 +390,25 @@ Forêt, **7 classes** (surfaces du département) : feuillus mélangés et autres
 **Application.** `satellite.version_methodo` passe à « D16 » (le composite reste en D14). Les passages sont fusionnés sans la variante abandonnée, `crue_mois` (286 lignes) et `crue_tendance` (2 lignes) sont recalculés. Tendances recalculées : Marais breton −4,8 ha par an [−44 ; +24], p = 0,88 ; Marais poitevin +12,8 ha par an [−63 ; +82], p = 0,76.
 
 **Limites connues.** Passages en Sentinel-1A seul de 2022 à 2024 (12 jours au lieu de 6, environ 30 passages par an au lieu de 58) : leur effet sur les médianes d'hiver n'est pas chiffré. L'écart au spike du Marais breton (−5 à −7 %) vient peut-être du domaine figé à 10 m.
+
+## D17 — Brique satellite : seuils des règles de classes, dates minimales et publication
+
+*Décision du 2026-11-20, validée par l'utilisateur sur les recommandations, « dans un premier temps » : à revoir après un premier usage en production. Chiffrée sur les 107 composites mensuels de 2018-01 à 2026-11 ([spike n°7, section 4.5](spikes/07_v2_chiffrage.md)) ; paramètres dans `config/nomenclature_ocs.yaml` (bloc `regles`) et `config/projet.yaml` (bloc `satellite.statistiques`).*
+
+| Point | Décision | Mesure qui la fonde |
+|---|---|---|
+| Règle 2 : NDVI d'été (moyenne de juillet et août) sous lequel un pixel de forêt n'est plus un arbre | **0,40**, appliqué aux classes `controle_foret: true` | retire 0,5 % des pins, 0,0 % des chênes (médiane des années) et 0,55 % des pins en 2022 : la sécheresse ne descend pas les forêts sous 0,4 (5e centile du pin : 0,57) |
+| Règle 3 : écart de NDVI été − hiver (janvier et février), médiane des années | **bande morte 0,075 à 0,175** : un pixel « persistant » dont l'écart atteint 0,175, ou « caduc » dont l'écart est sous 0,075, est écarté de sa classe ; entre les deux, il reste ; classes « mixte » non contrôlées | 5,1 % des pixels « persistant » et 4,4 % des pixels « caduc » écartés (seuil unique à 0,125 : 8,8 % et 8,2 %) ; le mélange feuillus-conifères est trop étalé (48 % vu caduc) |
+| Dates valides minimum d'un pixel dans le mois | **2** | pixels perdus : 2,3 % en juillet, 32 % en décembre (3 dates : 5 % et 63 %) |
+| Publication d'une zone un mois donné | **au moins 75 % de pixels ayant une valeur** ; zone non publiée sinon | 3,6 % des 1 152 couples zone × mois non publiés (90 % : 9,6 % ; 50 % : 0,9 %), dont 22 de 2024 |
+| Mois en cours | **publié, marqué « provisoire »** | le composite du mois en cours est recalculé à chaque passage |
+| Sentinel-2B de 2018 sur le pin (0,05 sous Sentinel-2A, baseline 02.12) | **données conservées, alerte documentée** ; non corrigée | la référence 2018-2025 est une médiane de 8 ans ; effet non mesuré. Autres écarts (offset BOA ≤ 0,005, Sentinel-2C + 0,01 à + 0,02) sous le seuil de 0,03 |
+
+**Versions.** `satellite.version_methodo` passe à `D17`. Les composites ne dépendent pas de D17 : leur version (`satellite.composites.version`, qui commande la reprise des mois déjà écrits) reste `D16`, pour ne pas relancer 5 heures de calcul. Une décision qui changerait leur calcul (radiométrie, médiane, domaine) devra la modifier.
+
+**Ce que D17 n'applique pas encore.** Les règles 2 et 3 et les seuils de dates et de publication sont **paramétrés** mais appliqués à la V2.3 (agrégats zone × classe, `idx.satellite_mois`), qui est la première étape à réunir classes et composites. Les classes de `rasters/classes/` restent celles de la V2.1b (règle 1 et carte d'arbres).
+
+**À surveiller.** Le NDMI d'été du pin maritime passe de 0,30 (2018) à 0,365 (2025) sans saut à un changement de baseline, alors que celui des chênes reste plat (0,33 à 0,38) : il suit surtout les années humides (2020-2021, 2024-2025) et sèches (2019, 2022), ce qui laisse penser à un signal réel. Le contrôle de dérive (plateforme, offset) ne le voit pas, par construction.
 
 ## Validation par les arrêtés sécheresse
 

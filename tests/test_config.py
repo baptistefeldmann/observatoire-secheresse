@@ -154,7 +154,12 @@ def _modifier_imbrique(fichier: Path, chemin: list[str], valeur: object) -> None
 def test_config_satellite_du_depot() -> None:
     config = charger_config(DOSSIER_CONFIG)
     sat = config.projet.satellite
-    assert sat.version_methodo == "D16"
+    assert sat.version_methodo == "D17"
+    # D17 : les composites gardent la version D16 (D17 ne change pas leur calcul : pas de relance)
+    assert sat.composites.version == "D16"
+    assert sat.statistiques.dates_min_pixel == 2
+    assert sat.statistiques.pixels_min_zone_pct == 75
+    assert sat.statistiques.mois_en_cours_provisoire
     # D16 : référence fixe publiée, référence « hydro » en contrôle seulement
     assert sat.crue.reference.variante == "fixe"
     assert sat.crue.reference.variantes == ["fixe", "hydro"]
@@ -273,4 +278,25 @@ def test_complement_d_arbres_vers_un_poste_inconnu(copie_config: Path) -> None:
     contenu["regles"]["arbres_complement_tfv"] = ["XX9"]
     fichier.write_text(yaml.safe_dump(contenu, allow_unicode=True), encoding="utf-8")
     with pytest.raises(ValidationError, match="XX9"):
+        charger_config(copie_config)
+
+
+def test_regles_feuillage_d17(copie_config: Path) -> None:
+    regles = charger_config(copie_config).nomenclature_ocs.regles
+    assert regles.ndvi_ete_min == 0.4
+    assert (regles.feuillage_ecart_min, regles.feuillage_ecart_max) == (0.075, 0.175)
+    assert regles.mois_ete == [7, 8] and regles.mois_hiver == [1, 2]
+
+
+def test_seuils_de_feuillage_inverses(copie_config: Path) -> None:
+    _modifier_imbrique(
+        copie_config / "nomenclature_ocs.yaml", ["regles", "feuillage_ecart_min"], 0.3
+    )
+    with pytest.raises(ValidationError, match="feuillage_ecart_min"):
+        charger_config(copie_config)
+
+
+def test_mois_d_ete_et_d_hiver_distincts(copie_config: Path) -> None:
+    _modifier_imbrique(copie_config / "nomenclature_ocs.yaml", ["regles", "mois_hiver"], [8, 9])
+    with pytest.raises(ValidationError, match="été et d'hiver"):
         charger_config(copie_config)

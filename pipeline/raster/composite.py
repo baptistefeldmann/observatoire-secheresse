@@ -400,7 +400,7 @@ def _ecrire(
     suivi = resultat.suivi
     total = suivi.pixels_valides + suivi.pixels_jamais_valides
     rapport = {
-        "version": config.projet.satellite.version_methodo,
+        "version": config.projet.satellite.composites.version,
         "annee": annee,
         "mois": mois,
         "complet": complet,
@@ -454,7 +454,9 @@ def construire(
             continue
         complet = (annee, mois) < (aujourd_hui.year, aujourd_hui.month)
         dossier = dossier_mois(config, annee, mois)
-        if not actualiser and _termine(dossier, complet, config.projet.satellite.version_methodo):
+        if not actualiser and _termine(
+            dossier, complet, config.projet.satellite.composites.version
+        ):
             continue
         recherche = sentinel2.chercher(config, grille, annee, mois, catalogue)
         if not recherche.scenes:

@@ -276,6 +276,9 @@ class Crue(_Modele):
 class Composites(_Modele):
     """Composites mensuels de Sentinel-2 (NDVI, NDMI) : calcul par blocs, contrôle de dérive."""
 
+    # Dernière décision qui change le calcul des composites : un changement relance les mois déjà
+    # écrits (environ 5 h). Indépendante de `satellite.version_methodo`.
+    version: str = Field(min_length=1)
     bloc_px: int = Field(ge=256)  # côté des blocs lus et calculés d'un coup (mémoire)
     integrite_max_pct: float = Field(ge=0, le=100)  # écart toléré SCL / bandes (nodata)
     cibles_derive: list[str] = Field(min_length=1)  # classes stables (identifiants de nomenclature)
@@ -285,12 +288,21 @@ class Composites(_Modele):
     derive_plans_min: int = Field(ge=1)  # plans minimum d'un groupe et d'une année
 
 
+class StatistiquesSatellite(_Modele):
+    """Entrée des pixels dans les statistiques de zone × classe, et publication (D17)."""
+
+    dates_min_pixel: int = Field(ge=1)  # dates valides minimum d'un pixel pour compter dans le mois
+    pixels_min_zone_pct: float = Field(gt=0, le=100)  # part de pixels d'une zone ayant une valeur
+    mois_en_cours_provisoire: bool  # le mois en cours est publié, marqué « provisoire »
+
+
 class Satellite(_Modele):
     """Brique satellite (V2), hors composite : version de méthode propre (D15)."""
 
     version_methodo: str = Field(min_length=1)
     crue: Crue
     composites: Composites
+    statistiques: StatistiquesSatellite
 
 
 class Projet(_Modele):
@@ -506,10 +518,28 @@ class CodesSpeciaux(_Modele):
 
 class ReglesOcs(_Modele):
     rpg_prime: bool
-    ndvi_ete_min: float = Field(gt=0, lt=1)
+    ndvi_ete_min: float = Field(gt=0, lt=1)  # règle 2 : sous ce NDVI d'été, plus un arbre
+    mois_ete: list[int] = Field(min_length=1)  # règles 2 et 3 : mois dont on prend la moyenne
+    mois_hiver: list[int] = Field(min_length=1)  # règle 3
+    # Règle 3 : écart de NDVI été − hiver. Un pixel « persistant » dont l'écart atteint le seuil
+    # haut, ou « caduc » dont l'écart est sous le seuil bas, est incohérent (écarté de sa classe) ;
+    # entre les deux, rien. Les classes « mixte » ne sont pas contrôlées.
+    feuillage_ecart_min: float
+    feuillage_ecart_max: float
     erosion_m: float = Field(ge=0)  # pixel « pur » : polygones érodés de cette distance
     # postes de la BD Forêt ajoutés comme arbres à la carte d'arbres récente (règle 2)
     arbres_complement_tfv: list[str] = []
+
+    @model_validator(mode="after")
+    def _verifier_feuillage(self) -> ReglesOcs:
+        if not self.feuillage_ecart_min < self.feuillage_ecart_max:
+            raise ValueError("feuillage_ecart_min doit être inférieur à feuillage_ecart_max")
+        for mois in (self.mois_ete, self.mois_hiver):
+            if any(m < 1 or m > 12 for m in mois):
+                raise ValueError("les mois d'été et d'hiver sont compris entre 1 et 12")
+        if set(self.mois_ete) & set(self.mois_hiver):
+            raise ValueError("un mois ne peut être à la fois d'été et d'hiver")
+        return self
 
 
 def _doublons[T: (str, int)](valeurs: list[T]) -> list[str]:

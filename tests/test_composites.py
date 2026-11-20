@@ -244,7 +244,7 @@ def test_chaine_complete(config_comp: Config, monkeypatch: pytest.MonkeyPatch) -
     dossier = composite.dossier_mois(config_comp, 2022, 7)
     assert ecrits == [dossier]
     ndvi, g, etiquettes = lire_cog(dossier / "ndvi.tif")
-    assert g.forme == grille.forme and etiquettes["version_methodo"] == "D16"
+    assert g.forme == grille.forme and etiquettes["version_methodo"] == "D17"
     # les deux plans ont la même réflectance malgré des offsets différents : NDVI 0,6 partout
     assert (ndvi == 6000).all()
     n_obs, _, _ = lire_cog(dossier / "n_obs.tif")

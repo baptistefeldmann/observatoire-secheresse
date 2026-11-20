@@ -26,9 +26,15 @@ regles:
   # ajoutés comme arbres (décision du 2026-11-14 : la carte d'Impact Observatory rate bosquets et haies,
   # que les « feuillus purs en îlots » FF1-00 rattrapent, avec quelques faux positifs).
   arbres_complement_tfv: ["FF1-00"]
-  ndvi_ete_min: 0.4          # provisoire : seuil à confirmer sur la première série (D17)
-  # Règle 3 : l'écart de NDVI entre l'été et l'hiver contrôle le type de feuillage
-  # (`feuillage` des classes ci-dessous). Ses seuils sont à fixer sur les données (D17).
+  ndvi_ete_min: 0.4          # D17 (2026-11-20) : 0,5 % des pins, 0,0 % des chênes retirés ; la sécheresse de 2022 n'y change rien
+  mois_ete: [7, 8]           # NDVI d'été = moyenne des composites de juillet et d'août
+  mois_hiver: [1, 2]         # NDVI d'hiver = moyenne de janvier et février
+  # Règle 3 : l'écart de NDVI entre l'été et l'hiver (médiane des années) contrôle le type de feuillage
+  # (`feuillage` des classes ci-dessous), D17. Un pixel « persistant » dont l'écart atteint le seuil
+  # haut, ou « caduc » dont l'écart est sous le seuil bas, est incohérent : écarté de sa classe. Entre
+  # les deux, il reste (bande morte). Les classes « mixte » ne sont pas contrôlées.
+  feuillage_ecart_min: 0.075   # 4,4 % des pixels « caduc » écartés
+  feuillage_ecart_max: 0.175   # 5,1 % des pixels « persistant » écartés
 
 foret:
   source: "BD Forêt V2, champ code_tfv"

@@ -156,6 +156,7 @@ make crue                 # [V2] surface de crue Sentinel-1 par passage -> data/
 make crue-mois            # [V2] crue par mois et tendance d'hiver -> data/satellite/ (sans réseau)
 make composites           # [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (réseau, ~12 min par mois, reprenable, non versionné)
 make composites-controle  # [V2] qualité et dérive radiométrique -> data/satellite/ (sans réseau)
+make satellite           # [V2.3] agrégats zone x classe x mois, référence et rang -> data/satellite/satellite_mois.parquet (sans réseau)
 make db-rebuild
 make validation           # indices confrontés aux arrêtés sécheresse -> docs/validation.md (~5 s)
 ```
@@ -409,7 +410,7 @@ logs/        rapports du job hebdomadaire, non versionnés
 | Document | Contenu |
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | spécification de référence : architecture, sources, schéma, méthode, phases V1 à V4 |
-| [`docs/methodologie.md`](docs/methodologie.md) | décisions de méthode D1 à D17 et contrôles chiffrés (elles priment sur la spec) |
+| [`docs/methodologie.md`](docs/methodologie.md) | décisions de méthode D1 à D18 et contrôles chiffrés (elles priment sur la spec) |
 | [`docs/validation.md`](docs/validation.md) | indices confrontés aux arrêtés sécheresse, généré par `make validation` |
 | [`docs/acces_distant.md`](docs/acces_distant.md) | QGIS, dashboard et API depuis un poste Windows par tunnel SSH |
 | [`docs/workflow.svg`](docs/workflow.svg) | schéma du workflow complet (section 2) |

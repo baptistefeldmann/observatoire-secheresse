@@ -363,7 +363,7 @@ Forêt, **7 classes** (surfaces du département) : feuillus mélangés et autres
 
 À surveiller : Sentinel-2C (+0,02 de NDVI et +0,04 de NDMI pour le pin, 9 scènes de 2025) et le NDMI des pins, qui monte de 0,20 à 0,28 de 2018 à 2025 sans saut à un changement de baseline (celui des chênes est plat) ; le contrôle de dérive suit le NDMI comme le NDVI.
 
-**Reste ouvert, hors D15** (D18) : (seuils des règles de classes, dates minimales, publication : décidés par D17) ; test de l'hypothèse « hiver sans crue, été sec » avec les nappes et les arrêtés ; sensibilité du masque d'eau permanente (seuil de 50 %, année par année) ; contrôle de marée avec les crues d'hiver. **Conditions** : licence des couches de l'EPMP à confirmer avant toute communication externe et avant de publier la crue par régime (Q17, considérée comme utilisable pour le prototype) ; `LICENCE-DONNEES.md` à jour à la mise en œuvre.
+**Reste ouvert, hors D15** (D19) : (seuils des règles de classes, dates minimales, publication : décidés par D17) ; test de l'hypothèse « hiver sans crue, été sec » avec les nappes et les arrêtés ; sensibilité du masque d'eau permanente (seuil de 50 %, année par année) ; contrôle de marée avec les crues d'hiver. **Conditions** : licence des couches de l'EPMP à confirmer avant toute communication externe et avant de publier la crue par régime (Q17, considérée comme utilisable pour le prototype) ; `LICENCE-DONNEES.md` à jour à la mise en œuvre.
 
 ## D16 — Crue Sentinel-1 : référence sèche fixe, hiver complet de décembre à mars
 
@@ -409,6 +409,24 @@ Forêt, **7 classes** (surfaces du département) : feuillus mélangés et autres
 **Ce que D17 n'applique pas encore.** Les règles 2 et 3 et les seuils de dates et de publication sont **paramétrés** mais appliqués à la V2.3 (agrégats zone × classe, `idx.satellite_mois`), qui est la première étape à réunir classes et composites. Les classes de `rasters/classes/` restent celles de la V2.1b (règle 1 et carte d'arbres).
 
 **À surveiller.** Le NDMI d'été du pin maritime passe de 0,30 (2018) à 0,365 (2025) sans saut à un changement de baseline, alors que celui des chênes reste plat (0,33 à 0,38) : il suit surtout les années humides (2020-2021, 2024-2025) et sèches (2019, 2022), ce qui laisse penser à un signal réel. Le contrôle de dérive (plateforme, offset) ne le voit pas, par construction.
+
+## D18 — Agrégats satellite zone × classe : anomalie, rang et classe (VALIDÉE le 2026-11-21)
+
+*Proposée le 2026-11-20, validée le 2026-11-21 avec ses compléments (taille minimale d'un groupe, table PostGIS) ; D17 conservée telle quelle (2 dates, 75 %) : une information d'été fiable passe avant l'information de crue d'hiver. Implémentation de la V2.3 (`pipeline/indices/satellite.py`, `make satellite`) ; tables dans `data/satellite/satellite_mois.parquet`. Détail des mesures : [spike n°7, section 4.6](spikes/07_v2_chiffrage.md). Elle précise le choix Q3 (« écart à la médiane de la classe, puis rang »).*
+
+1. **Valeur** d'une zone, d'une classe d'occupation du sol et d'un mois : médiane de l'indice (NDVI, NDMI) sur les pixels du domaine ayant au moins `dates_min_pixel` dates valides (D17) ; publiée si la part de ces pixels atteint `pixels_min_zone_pct` (D17).
+2. **Pixels du domaine** : classe de l'année (celle de 2025 au-delà) moins les pixels écartés par la règle 2 (NDVI d'été de l'année sous 0,40 ; à défaut d'été de l'année, le dernier connu) et la règle 3 (écart été − hiver contraire au feuillage, une fois pour toutes sur 2018-2025). La règle 3 ne touche que les classes `persistant` et `caduc` dont `controle_foret` est vrai (la peupleraie en est exemptée comme pour la règle 2).
+3. **Référence** : les valeurs publiées du même mois civil, dans la même zone et la même classe, sur 2018-2025 (figée, D10), au moins `annees_ref_min` = 6 années ; sinon pas de rang.
+4. **Anomalie** : valeur − médiane de la référence.
+5. **Rang** : pour une année de la référence, rang de sa valeur parmi les valeurs de la référence (Gringorten, (i − 0,44) / (n + 0,12)), sans double compte ; hors référence (2026), la valeur est ajoutée à l'échantillon, comme les indices hebdomadaires (D9).
+6. **Valeur centrée réduite et classe** : Φ⁻¹ du rang, bornée à ± 3, classée par `config/classes.yaml` (classe 1 = très sec).
+7. **Crue** : surface en hectares, de décembre à mars seulement (D16), avec son rang parmi les mêmes mois de 2015-2025 (au moins 5 années) ; ni valeur centrée réduite ni classe ; **pas de découpage par régime** tant que la licence de l'EPMP n'est pas obtenue (Q17).
+8. **Mois en cours** : ligne marquée `provisoire` dans `detail` (D17).
+9. **Taille minimale d'un groupe** : un groupe zone × classe de moins de `pixels_min_groupe` = 500 pixels (5 ha), en médiane des années, n'est jamais publié : la ligne existe, sans valeur, rang ni classe, avec le motif « groupe trop petit » dans `detail`. Il ne sert pas non plus à la référence.
+10. **PostGIS** : table `idx.satellite_mois` (migration 0006), chargée par `make db-rebuild` depuis `data/satellite/satellite_mois.parquet`.
+11. **Niveau géographique** : par zone de `zones.yaml`, comme le composite. Un niveau départemental seul a été examiné le 2026-11-21 puis écarté par l'utilisateur : corrélation du z entre zones de 0,5 à 0,85 selon la classe (forêts 0,5 à 0,6, cultures d'été jusqu'à 0,85), écart médian de 1,36 entre la zone la plus sèche et la plus humide, désaccord de classes (1-2 contre 6-7) dans 15 % des cas ; la part du bruit et celle des vraies différences locales ne se séparent pas. À rouvrir après usage en production.
+
+**Limites mesurées** : avec 8 années de référence, les classes sont grossières (le plus bas des 8 ans est en classe 1, le suivant en classe 2) ; avec D17 (2 dates, 75 %), 16 % des lignes ne sont pas publiées, 49 % en décembre.
 
 ## Validation par les arrêtés sécheresse
 

@@ -67,6 +67,10 @@ TABLES = (
     Table("idx.enveloppe_station", "normales/enveloppe_station.parquet",
           ("station_id", "indice", "pas", "periode", "minimum", "mediane", "maximum",
            "n_annees", "periode_ref", "hors_reference")),
+    Table("idx.satellite_mois", "satellite/satellite_mois.parquet",
+          ("emprise", "mois", "indice", "classe_ocs", "valeur_brute", "rang", "n_annees_ref",
+           "valeur", "classe", "n_pixels", "pct_valides", "hors_reference", "detail",
+           "version_methodo")),
 )  # fmt: skip
 
 

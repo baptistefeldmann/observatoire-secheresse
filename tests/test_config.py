@@ -154,11 +154,12 @@ def _modifier_imbrique(fichier: Path, chemin: list[str], valeur: object) -> None
 def test_config_satellite_du_depot() -> None:
     config = charger_config(DOSSIER_CONFIG)
     sat = config.projet.satellite
-    assert sat.version_methodo == "D17"
+    assert sat.version_methodo == "D18"
     # D17 : les composites gardent la version D16 (D17 ne change pas leur calcul : pas de relance)
     assert sat.composites.version == "D16"
     assert sat.statistiques.dates_min_pixel == 2
     assert sat.statistiques.pixels_min_zone_pct == 75
+    assert sat.statistiques.pixels_min_groupe == 500
     assert sat.statistiques.mois_en_cours_provisoire
     # D16 : référence fixe publiée, référence « hydro » en contrôle seulement
     assert sat.crue.reference.variante == "fixe"

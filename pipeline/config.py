@@ -294,6 +294,10 @@ class StatistiquesSatellite(_Modele):
     dates_min_pixel: int = Field(ge=1)  # dates valides minimum d'un pixel pour compter dans le mois
     pixels_min_zone_pct: float = Field(gt=0, le=100)  # part de pixels d'une zone ayant une valeur
     mois_en_cours_provisoire: bool  # le mois en cours est publié, marqué « provisoire »
+    annees_ref_min: int = Field(
+        ge=2
+    )  # années publiées minimum d'une référence zone × classe × mois
+    pixels_min_groupe: int = Field(ge=1)  # taille minimale (pixels) d'un groupe zone × classe (D18)
 
 
 class Satellite(_Modele):

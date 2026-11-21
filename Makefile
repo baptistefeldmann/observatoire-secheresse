@@ -1,4 +1,4 @@
-.PHONY: help install classes crue crue-mois composites composites-controle dvc-auth up down db-roles referentiels ingest reference indices validation hebdo qgis site pages db-rebuild config test test-db lint format
+.PHONY: help install classes crue crue-mois composites composites-controle satellite dvc-auth up down db-roles referentiels ingest reference indices validation hebdo qgis site pages db-rebuild config test test-db lint format
 
 PIPELINE = uv run python -m pipeline
 
@@ -52,6 +52,9 @@ composites:  ## [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (r�
 
 composites-controle:  ## [V2] Qualité et dérive radiométrique des composites -> data/satellite/ (sans réseau)
 	$(PIPELINE) composites-controle
+
+satellite:  ## [V2.3] Agrégats zone x classe x mois, référence et rang -> data/satellite/satellite_mois.parquet (sans réseau)
+	$(PIPELINE) satellite
 
 indices:  ## Indices hebdomadaires de tout l'historique -> data/indices/
 	$(PIPELINE) indices

@@ -107,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
         "composites-controle",
         help="[V2] rapports de qualité et contrôle de dérive des composites -> data/satellite/",
     )
+    sous.add_parser(
+        "satellite",
+        help="[V2.3] agrégats zone x classe x mois, référence et rang -> data/satellite/",
+    )
     valider = sous.add_parser("validation", help="indices confrontés aux arrêtés sécheresse")
     valider.add_argument(
         "--hors-ligne", action="store_true", help="réutilise les arrêtés de data/validation/"
@@ -166,6 +170,13 @@ def main(argv: list[str] | None = None) -> int:
 
         ecrits = composite.construire(config, date.today(), args.annee, args.mois, args.actualiser)
         print(f"{len(ecrits)} mois écrits dans {composite.dossier_mensuel(config)}")
+        return 0
+    if args.commande == "satellite":
+        from pipeline.indices import satellite
+
+        sat_mois = satellite.calculer(config)
+        print(f"satellite_mois : {len(sat_mois)} lignes")
+        print(sat_mois.groupby("indice").size().to_string())
         return 0
     if args.commande == "composites-controle":
         from pipeline.indices import derive

@@ -141,7 +141,7 @@ Les mesures des sections 1.1 et 1.2 portent sur le domaine des marais, soit envi
 
 **Point examiné : les îlots de la BD Forêt (FF1-00)** : la carte d'arbres retirait un quart des feuillus mélangés, presque tout dans un poste, **FF1-00, « feuillus purs en îlots »** (polygones de 1 ha en moyenne, 3 171 ha purs), dont **22 % seulement** des pixels sont des arbres pour Impact Observatory ; les autres postes de la classe en gardent 80 à 94 %. La part d'arbres des cœurs reste celle de D15 une fois les bords écartés (érosion de 30 m : 91 à 98 % selon la classe ; érosion de 10 m : 73 à 94 %). **Examen visuel par l'utilisateur (2026-11-14)** : la carte d'arbres est plutôt correcte, même s'il en manque ; les îlots rattrapent des bosquets et des haies qu'elle ne voit pas, avec quelques faux positifs. **Décision : les polygones FF1-00 sont ajoutés à la carte d'arbres** (`regles.arbres_complement_tfv`, reportée dans `methodologie.md`, D15, règle 2). Effet mesuré : **672 262 pixels ajoutés** (6 723 ha sur l'emprise de lecture), aucun retiré ; carte complétée écrite dans `rasters/classes/arbres_<slug>.tif` (5,2 % des pixels contre 4,7 %) ; feuillus mélangés du territoire, après RPG 2025 : **15 615 ha** (13 341 sans le complément, 18 486 pour la BD Forêt seule). Une carte d'arbres plus exhaustive et plus précise sera cherchée plus tard.
 
-**Cohérence du RPG d'une année à l'autre** : les groupes retenus gardent les mêmes cultures de 2018 à 2025 (blé tendre BTH, colza CZH, maïs MIE et MIS, tournesol TRN) et des surfaces stables (prairies permanentes de 204 800 à 209 500 ha sur l'emprise de lecture). **Deux écarts de composition à garder en tête pour D18** : la couche 2025 (« grandes catégories ») ne donne plus que PPH pour les prairies permanentes et PTR pour les temporaires (PRL et RGA des années précédentes n'y sont plus distingués), et les **fourrages** passent de 30 000 ha (2022) à 45 000 (2023) puis 52 000 à 54 000 ha (2024-2025) sur l'emprise de lecture, sans changement visible de leurs cultures dominantes : à vérifier avant de tirer une anomalie de cette classe.
+**Cohérence du RPG d'une année à l'autre** : les groupes retenus gardent les mêmes cultures de 2018 à 2025 (blé tendre BTH, colza CZH, maïs MIE et MIS, tournesol TRN) et des surfaces stables (prairies permanentes de 204 800 à 209 500 ha sur l'emprise de lecture). **Deux écarts de composition à garder en tête pour D19** : la couche 2025 (« grandes catégories ») ne donne plus que PPH pour les prairies permanentes et PTR pour les temporaires (PRL et RGA des années précédentes n'y sont plus distingués), et les **fourrages** passent de 30 000 ha (2022) à 45 000 (2023) puis 52 000 à 54 000 ha (2024-2025) sur l'emprise de lecture, sans changement visible de leurs cultures dominantes : à vérifier avant de tirer une anomalie de cette classe.
 
 Contrôle visuel : `rasters/classes/controle_classes_2025.png` (forêt de Mervent et bocage, Marais breton) ; les chiffres de « ce que retirent les règles » ci-dessus sont ceux de la première version, sans le complément FF1-00.
 
@@ -626,6 +626,34 @@ Au seuil de 0,125, 48 % du mélange feuillus-conifères est vu comme caduc : le 
 Sur 1 152 couples zone × mois (12 zones, 2018-2025) : 9,6 % ont plus de 10 % de pixels sans aucune date, 3,6 % plus de 25 %, 0,9 % (10 cas) plus de 50 % ; 22 des 42 cas de plus de 25 % sont de 2024 (hiver très nuageux). Le Bocage vendéen est le plus pauvre (8,6 % de pixels sans date en moyenne, jusqu'à 99,8 % en février 2025).
 
 **Cohérence avec 4.2** : médianes de juillet 2025 sur tout le département (maïs 0,74, prairies permanentes 0,41, tournesol 0,64, blé 0,19) ; les chiffres de 4.2 portaient sur une fenêtre de 15 × 15 km (maïs 0,70, prairies 0,48), donc de même ordre sans être comparables.
+
+### 4.6 Agrégats zone × classe × mois et hypothèse « hiver sans crue, été sec » (V2.3, 2026-11-20)
+
+**Production** (`make satellite`, 18 minutes) : `data/satellite/satellite_mois.parquet`, 38 068 lignes : 18 987 de NDVI, 18 987 de NDMI (12 zones × 16 classes, les groupes sans pixel retirés : 180 groupes) et 94 surfaces de crue de décembre à mars (2 marais). 2,9 millions de pixels de forêt passent par les règles 2 et 3.
+
+**Cohérence des rangs avec le temps qu'il a fait** (valeur centrée réduite moyenne de juillet-août, toutes zones et classes) : 2021 la plus humide (NDVI + 0,83, NDMI + 0,97), 2024 humide (+ 0,58 et + 0,68), 2022 sèche (− 0,62 et − 0,79), 2026 la plus sèche (− 0,80 et − 0,78) ; part des lignes en classes 1-2 : 53-58 % en 2022, 61-62 % en 2026, 2 % en 2021. Le blé tendre de 2022 est à − 1,15 de NDVI, les prairies permanentes à − 1,11 (NDVI) et − 1,24 (NDMI).
+
+**Ce que D17 donne vraiment (point à décider)** : avec **au moins 2 dates par pixel** et **75 % de pixels valides**, **16 % des lignes zone × classe × mois ne sont pas publiées** (49 % en décembre, 36 % en février, 30 % en janvier, 2 % en juillet ; 41 % en 2024), et 19,5 % des séries n'ont pas les 6 années de référence nécessaires. Le chiffre de 3,6 % donné pour le seuil de 75 % valait pour **au moins 1 date** : je n'avais pas croisé les deux règles.
+
+| Dates minimum par pixel | non publiées à 90 % | à 75 % | à 50 % | séries avec 6 années de référence |
+|---|---|---|---|---|
+| 1 date | 8,3 % | 3,6 % | 1,1 % | 96,5 % |
+| 2 dates (D17) | 24,2 % | 16,0 % | 9,2 % | 80,5 % |
+
+Avec 1 date, le mois le plus touché est février (10 % non publié à 75 %).
+
+**Rangs sur 8 années de référence** : les classes sont grossières par construction (le plus bas des 8 ans a un rang de 6,9 %, valeur centrée réduite − 1,48, classe 1 ; le deuxième − 0,87, classe 2 ; les suivants − 0,49, − 0,15…). La classe 1 couvre 16 % des lignes publiées, la classe 7 13 %.
+
+**Taille des groupes** : 10 groupes sur 180 ont moins de 1 000 pixels (10 ha) : l'île d'Yeu (prairies temporaires : 3 pixels), le Marais poitevin (autres conifères : 44), l'île de Noirmoutier (maïs : 126, orge : 179). Aucun seuil de taille n'est décidé.
+
+**Hypothèse « hiver sans crue, été sec »** (surface de crue de décembre à mars, médiane des mois, contre l'état de l'été suivant, 9 étés de 2018 à 2026 ; script `v2_0/p2_hypothese_crue_ete.py`) :
+
+| Marais | NDVI des prairies | NDMI des prairies | NDMI de toutes les classes | composite de la zone | nappes (IPS) | semaines sous restriction |
+|---|---|---|---|---|---|---|
+| Poitevin | ρ = 0,43 (p = 0,25) | 0,64 (0,07) | 0,77 (0,016) | 0,57 (0,11) | 0,57 (0,11) | − 0,42 (0,26) |
+| Breton | − 0,20 (0,60) | − 0,07 (0,86) | 0,28 (0,46) | − 0,15 (0,70) | − 0,03 (0,93) | 0,48 (0,19) |
+
+Marais poitevin : une relation positive (peu de crue, été plus sec), mais avec 9 étés et 14 comparaisons (seuil corrigé de 0,004), **aucun résultat n'est significatif** ; la crue d'hiver ne dit pas mieux l'été que le composite hydrologique (ρ du même ordre), qui suit le temps général. Marais breton : rien. Les semaines sous restriction saturent (13 semaines presque chaque été) : elles ne séparent pas les années. **L'hypothèse n'est ni confirmée ni infirmée : la série est trop courte.**
 
 ## 5. Conséquences pour l'architecture
 

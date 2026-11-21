@@ -86,8 +86,30 @@ def test_reconstruction_depuis_data(config: Config, client: ClientHttp) -> None:
     projet.parent.mkdir(parents=True)
     projet.write_bytes(b"PK projet")
 
+    satellite = config.projet.chemins.data / "satellite" / "satellite_mois.parquet"
+    satellite.parent.mkdir(parents=True)
+    pd.DataFrame(  # une ligne de NDVI et une ligne de crue (sans classe d'occupation du sol)
+        {
+            "emprise": ["ILE_NOIRMOUTIER", "marais_breton"],
+            "mois": ["2025-07", "2025-01"],
+            "indice": ["ndvi", "crue"],
+            "classe_ocs": ["pin_maritime", None],
+            "valeur_brute": [-0.04, 312.5],
+            "rang": [2.0, 7.0],
+            "n_annees_ref": pd.array([8, 11], dtype="Int64"),
+            "valeur": [-0.9, None],
+            "classe": pd.array([2, pd.NA], dtype="Int64"),
+            "n_pixels": pd.array([2500, pd.NA], dtype="Int64"),
+            "pct_valides": [98.0, 100.0],
+            "hors_reference": [False, False],
+            "detail": ['{"mediane": 0.7}', '{"n_passages": 3}'],
+            "version_methodo": ["D18", "D18"],
+        }
+    ).to_parquet(satellite)
+
     effectifs = chargement.reconstruire(config, base)
     assert effectifs[chargement.PROJETS_QGIS] == 1
+    assert effectifs["idx.satellite_mois"] == 2
     assert effectifs["ref.zone"] == 1
     with base.connect() as connexion:  # poids de la configuration, non ceux du fichier
         poids: dict[str, float] = connexion.execute(

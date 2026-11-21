@@ -112,12 +112,14 @@ chemins:
 # Brique satellite (V2, hors composite). Unité de temps : le mois civil (D15, point 1).
 # NDVI et NDMI : tout le département, par zone de `zones.yaml` et par classe de `nomenclature_ocs.yaml`.
 satellite:
-  version_methodo: "D17"     # indépendant de `indices.version_methodo` (composite, D14)
+  version_methodo: "D18"     # indépendant de `indices.version_methodo` (composite, D14)
   statistiques:
     # Entrée des pixels dans les statistiques de zone × classe et publication (D17, V2.3)
     dates_min_pixel: 2           # dates valides minimum d'un pixel dans le mois
     pixels_min_zone_pct: 75      # une zone n'est publiée un mois donné que si 75 % de ses pixels ont une valeur
     mois_en_cours_provisoire: true   # le mois en cours est publié, marqué « provisoire »
+    annees_ref_min: 6            # années publiées minimum (sur 8) pour situer une valeur dans sa référence (D18)
+    pixels_min_groupe: 500       # un groupe zone × classe de moins de 500 pixels (5 ha) n'est jamais publié (D18)
   composites:
     version: "D16"           # dernière décision qui change le calcul des composites ; un changement relance les 107 mois (environ 5 h)
     # NDVI et NDMI mensuels de Sentinel-2 (médiane des dates du mois), tout le département.

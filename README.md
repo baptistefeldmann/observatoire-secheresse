@@ -340,6 +340,10 @@ L'API sert les indices au dashboard (étape 9) et à tout autre client, en lectu
 | `GET /stations/{station_id}/series?debut=&fin=` | chronique brute (niveau, débit, remplissage, modalité ONDE), indices hebdomadaires et enveloppe de la normale (minimum, médiane, maximum) |
 | `GET /semaines/{semaine}/synthese` | synthèse départementale : composite par zone et répartition des classes, stations, dernières campagnes ONDE, remplissage total des retenues comparé aux années précédentes |
 | `GET /recurrence` | récurrence des sécheresses : par zone et par année, nombre de semaines en classe 1 et en classes 1-2, semaines au composite partiel, période de référence ; part attendue sur la référence (10 %) |
+| `GET /satellite` | [V2] brique satellite : mois disponibles (dont provisoires), classes d'occupation du sol, marais, périodes de référence, version de méthode |
+| `GET /satellite/mois/{mois}` | [V2] NDVI et NDMI d'un mois (`AAAA-MM`) : une ligne par zone, indice et classe d'occupation du sol (médiane, anomalie, rang, valeur centrée réduite, classe, motif d'une valeur absente) |
+| `GET /satellite/zones/{zone_id}/series?classe_ocs=&indice=&debut=&fin=` | [V2] série mensuelle d'une zone pour une classe d'occupation du sol |
+| `GET /satellite/crue` | [V2] surface de crue des marais en hectares, de décembre à mars, avec rang dans la référence (pas de classe) et tendance des hivers (pente de Theil-Sen en ha par an, intervalle à 95 %, test de Kendall : `idx.crue_tendance`) |
 | `GET /sante` | disponibilité de la base |
 
 Exemples : `/zones/SUD_VENDEE/series?indice=spi_3&debut=2022-W01&fin=2022-W52`, `/stations/piezo:05634X0013/SF3/series?debut=2026-01-01`. Les semaines sont des semaines ISO (`AAAA-Www`), les dates au format `AAAA-MM-JJ`. Un paramètre invalide renvoie une erreur 422 qui l'explique.
@@ -355,6 +359,17 @@ Exemples : `/zones/SUD_VENDEE/series?indice=spi_3&debut=2022-W01&fin=2022-W52`, 
 - **Lien partageable** : l'adresse de la page contient la semaine et la zone ou la station choisie, par exemple `/dashboard/#semaine=2022-W33&zone=SUD_VENDEE`.
 
 Fichiers : `dashboard/index.html`, `app.js`, `style.css`. Sans framework ni compilation : modifier un fichier, puis `make up` pour reconstruire l'image de l'API (le dashboard y est copié ; `config/`, lui, est monté depuis le dépôt : après l'avoir modifié, `docker compose restart api`). MapLibre 6 et ECharts 6 sont chargés depuis jsDelivr (versions figées), les tuiles depuis la Géoplateforme de l'IGN : le poste qui affiche le dashboard doit avoir accès à Internet.
+
+### Page « Satellite » (V2.4)
+
+<http://localhost:8010/dashboard/satellite.html>, deuxième onglet du dashboard (bandeau sous l'en-tête). Unité de temps : le mois civil, hors semaine ISO ; hors composite.
+
+- **En haut** : choix du mois (provisoire pour le mois en cours), de l'indice (NDVI ou NDMI) et de la classe d'occupation du sol ; chiffres clés : zones en classes 1-2 pour ce choix, zones sans valeur et leur motif, dernière crue publiée de chaque marais.
+- **Carte** : zones colorées par la classe (échelle à 7 classes) de la classe d'occupation du sol choisie, comparée à elle-même au même mois sur 2018-2025 ; gris : pas de valeur (pixels valides insuffisants, référence trop courte, groupe trop petit). Survol : classe, anomalie, rang.
+- **Panneau** : par défaut, le tableau des classes d'occupation du sol du mois (cliquer pour la voir sur la carte) et la crue des marais en hiver (hectares par mois, médiane de la référence, rang, tendance des 11 hivers : aucune détectable). Clic sur une zone : sa série mensuelle pour la classe choisie (valeur centrée réduite, mois hors référence en cercle blanc) et toutes ses classes du mois.
+- **Lien partageable** : `/dashboard/satellite.html#mois=2025-07&indice=ndvi&classe=pin_maritime&zone=SUD_VENDEE`.
+
+Fichiers : `dashboard/satellite.html`, `satellite.js`, `commun.js` (outils partagés ; `app.js` garde ses copies). Pas de raster dans le dashboard : tuiles et couches QGIS restent à décider.
 
 ### Version publique (GitHub Pages)
 
@@ -399,7 +414,7 @@ tests/       tests pytest sur réponses API enregistrées (fixtures/), sans rés
 data/        GeoParquet, source de vérité (DVC) : referentiels/, raw/, normales/, indices/, validation/
 qgis/        script de génération du projet, projet .qgz, styles QML, service PostgreSQL d'exemple
 api/         API FastAPI (app.py, requêtes SQL, Dockerfile)
-dashboard/   dashboard web (index.html, app.js, style.css), servi par l'API
+dashboard/   dashboard web (index.html, satellite.html, app.js, satellite.js, commun.js, style.css), servi par l'API
 rasters/     COG Sentinel-2 (V2), locaux et non versionnés
 docker/      initialisation de PostGIS (rôle lecteur)
 docs/        spécification, méthodologie, validation, accès distant, schémas (workflow, feuille de route), comptes rendus de spikes

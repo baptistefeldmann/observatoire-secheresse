@@ -373,6 +373,7 @@ Code : `pipeline/run_hebdo.py` et `pipeline/publication.py`, lancés par `make h
 - `GET /stations/{station_id}/series?debut=&fin=` : chronique brute + indices + enveloppe de la normale (`idx.enveloppe_station` ; retenues : années précédentes, D6).
 - `GET /semaines/{semaine}/synthese` : synthèse départementale d'une semaine.
 - Ajouts : `GET /` (état), `GET /classes` (légende des 7 classes), `GET /semaines` (semaines disponibles), `GET /sante`.
+- [V2.4] `GET /satellite` (mois, classes d'occupation du sol, marais), `GET /satellite/mois/{mois}` (NDVI et NDMI par zone et classe), `GET /satellite/zones/{zone_id}/series?classe_ocs=&indice=` (série mensuelle), `GET /satellite/crue` (surface de crue des marais, décembre à mars) : lecture de `idx.satellite_mois`.
 - Service `api` de docker-compose (`api/Dockerfile`), rôle `lecteur`, port 8010 limité à la machine (accès distant par le tunnel SSH).
 - TiTiler monté sur `/tiles` pour servir les COG [V2].
 

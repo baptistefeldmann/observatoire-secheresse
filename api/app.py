@@ -24,6 +24,9 @@ from pipeline.config import Config, Environnement, charger_config
 MOTIF_SEMAINE = r"^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$"
 Semaine = Annotated[str, Query(pattern=MOTIF_SEMAINE, description="Semaine ISO, ex. 2026-W39")]
 IndiceZone = Literal["composite", "spi_1", "spi_3", "spi_6", "ips", "debit", "onde"]
+MOTIF_MOIS = r"^\d{4}-(0[1-9]|1[0-2])$"
+MoisSatellite = Annotated[str, Query(pattern=MOTIF_MOIS, description="Mois civil, ex. 2026-07")]
+IndiceSatellite = Literal["ndvi", "ndmi"]
 Source = Literal["piezo", "hydro", "onde", "retenue"]
 PREMIERE, DERNIERE = "0000-W01", "9999-W53"
 
@@ -234,6 +237,117 @@ def serie_station(
         "chronique": {"grandeur": grandeur, "unite": unite, "points": chronique},
         "indices": indices,
         "enveloppe": enveloppe,
+    }
+
+
+# --- Brique satellite (V2) : NDVI et NDMI par zone et classe d'occupation du sol, crue -------
+
+
+def _aucune_donnee_satellite() -> HTTPException:
+    return HTTPException(
+        503, "aucune donnée satellite : lancer make satellite puis make db-rebuild"
+    )
+
+
+def _classes_ocs(cfg: Config) -> list[dict[str, Any]]:
+    ocs = cfg.nomenclature_ocs
+    return [
+        {"id": c.id, "nom": c.nom, "type": type_}
+        for type_, classes in (("foret", ocs.foret.classes), ("culture", ocs.cultures.classes))
+        for c in classes
+    ]
+
+
+@app.get("/satellite", summary="Brique satellite : mois, classes d'occupation du sol, marais")
+def satellite(base: Base, cfg: Configuration) -> dict[str, Any]:
+    """NDVI et NDMI sont publiés par zone et par classe (comparés à la même classe, D15 et D18),
+    la surface de crue par marais, de décembre à mars (D16). Mensuel : hors semaine ISO."""
+    mois = _lignes(base, requetes.SATELLITE_MOIS)
+    if not mois:
+        raise _aucune_donnee_satellite()
+    crue = cfg.projet.satellite.crue
+    reference = cfg.projet.periode_reference
+    return {
+        "version_methodo": cfg.projet.satellite.version_methodo,
+        "derniere": mois[0]["mois"],
+        "mois": [m["mois"] for m in mois],
+        "provisoires": [m["mois"] for m in mois if m["provisoire"]],
+        "classes_ocs": _classes_ocs(cfg),
+        "marais": [{"id": m.id, "nom": m.nom} for m in crue.marais],
+        "references": {
+            "ndvi_ndmi": {"debut": reference.sentinel2.debut, "fin": reference.sentinel2.fin},
+            "crue": {"debut": reference.sentinel1.debut, "fin": reference.sentinel1.fin},
+        },
+    }
+
+
+@app.get("/satellite/mois/{mois}", summary="NDVI et NDMI d'un mois, par zone et classe")
+def satellite_mois(
+    base: Base,
+    mois: Annotated[str, Path(pattern=MOTIF_MOIS, description="Ex. 2026-07")],
+) -> dict[str, Any]:
+    """Une ligne par zone, indice et classe d'occupation du sol. Sans valeur (`valeur` vide),
+    `motif` dit pourquoi : pixels valides ou référence insuffisants, groupe trop petit."""
+    lignes = _lignes(base, requetes.SATELLITE_DU_MOIS, mois=mois)
+    if not lignes:
+        raise HTTPException(404, f"aucune donnée satellite pour {mois}")
+    return {"mois": mois, "lignes": lignes}
+
+
+@app.get("/satellite/zones/{zone_id}/series", summary="Série mensuelle d'une zone et d'une classe")
+def satellite_serie(
+    base: Base,
+    cfg: Configuration,
+    zone_id: Annotated[str, Path(description="Identifiant de zone, ex. SUD_VENDEE")],
+    classe_ocs: Annotated[str, Query(description="Ex. pin_maritime, ble_tendre")],
+    indice: IndiceSatellite = "ndvi",
+    debut: MoisSatellite = "0000-01",
+    fin: MoisSatellite = "9999-12",
+) -> dict[str, Any]:
+    zone = _lignes(base, requetes.ZONE, zone_id=zone_id)
+    if not zone:
+        raise HTTPException(404, f"zone inconnue : {zone_id}")
+    if classe_ocs not in {c["id"] for c in _classes_ocs(cfg)}:
+        raise HTTPException(404, f"classe d'occupation du sol inconnue : {classe_ocs}")
+    points = _lignes(
+        base, requetes.SATELLITE_SERIE, zone_id=zone_id, indice=indice, classe_ocs=classe_ocs,
+        debut=debut, fin=fin,
+    )  # fmt: skip
+    return {
+        "zone_id": zone_id, "libelle": zone[0]["libelle"], "indice": indice,
+        "classe_ocs": classe_ocs, "points": points,
+    }  # fmt: skip
+
+
+@app.get("/satellite/crue", summary="Surface de crue des marais, de décembre à mars")
+def satellite_crue(base: Base, cfg: Configuration) -> dict[str, Any]:
+    """Surface en hectares (Sentinel-1, une orbite : D16, Q18), jamais un taux. Le rang situe le
+    mois parmi les mêmes mois de la référence (1 = le moins inondé) ; pas de classe ni de
+    valeur centrée réduite. Hors période de référence : le rang compte la valeur en plus.
+    `tendance` : pente de Theil-Sen des surfaces d'hiver (ha par an, intervalle à 95 %) et test
+    de Kendall (D16) ; vide si le calcul n'a pas eu lieu."""
+    lignes = _lignes(base, requetes.SATELLITE_CRUE)
+    if not lignes:
+        raise _aucune_donnee_satellite()
+    marais = cfg.projet.satellite.crue.marais
+    series: dict[str, list[dict[str, Any]]] = {m.id: [] for m in marais}
+    for ligne in lignes:
+        series.setdefault(ligne["marais"], []).append(
+            {k: v for k, v in ligne.items() if k != "marais"}
+        )
+    reference = cfg.projet.periode_reference.sentinel1
+    tendances = {
+        t["marais"]: {k: v for k, v in t.items() if k != "marais"}
+        for t in _lignes(
+            base, requetes.SATELLITE_TENDANCE, variante=cfg.projet.satellite.crue.reference.variante
+        )
+    }
+    return {
+        "reference": {"debut": reference.debut, "fin": reference.fin},
+        "marais": [
+            {"id": m.id, "nom": m.nom, "tendance": tendances.get(m.id), "points": series[m.id]}
+            for m in marais
+        ],
     }
 
 

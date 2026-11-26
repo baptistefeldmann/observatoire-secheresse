@@ -71,6 +71,9 @@ TABLES = (
           ("emprise", "mois", "indice", "classe_ocs", "valeur_brute", "rang", "n_annees_ref",
            "valeur", "classe", "n_pixels", "pct_valides", "hors_reference", "detail",
            "version_methodo")),
+    Table("idx.crue_tendance", "satellite/crue_tendance.parquet",
+          ("marais", "variante", "n_hivers", "premier_hiver", "dernier_hiver", "mediane_ha",
+           "pente_ha_par_an", "pente_ic95_bas", "pente_ic95_haut", "tau_kendall", "p_kendall")),
 )  # fmt: skip
 
 

@@ -60,6 +60,10 @@ def test_dashboard_servi_par_l_api(client_api: TestClient) -> None:
         "/stations?source=puits",
         "/semaines/2026-W60/synthese",
         "/stations/piezo:X/series?debut=hier",
+        "/satellite/mois/2026-13",
+        "/satellite/zones/Z/series?classe_ocs=pin_maritime&indice=evi",
+        "/satellite/zones/Z/series",  # classe d'occupation du sol obligatoire
+        "/satellite/zones/Z/series?classe_ocs=pin_maritime&debut=2026",
     ],
 )
 def test_parametres_invalides(client_api: TestClient, chemin: str) -> None:
@@ -91,6 +95,7 @@ def _indices_synthetiques(config: Config) -> None:
     for nom, (colonnes, cles, lignes) in tables.items():
         table = schema.normaliser_observations(pd.DataFrame(lignes), colonnes, cles)
         stockage.ecrire_parquet(table, dossier / f"{nom}_2026.parquet")
+    _satellite_synthetique(config)
     enveloppe = pd.DataFrame(
         [{"station_id": PIEZO, "indice": "ips", "pas": "mois", "periode": 9, "minimum": 0.5,
           "mediane": 1.0, "maximum": 1.5, "n_annees": 20, "periode_ref": "1991-2020",
@@ -98,6 +103,56 @@ def _indices_synthetiques(config: Config) -> None:
     )  # fmt: skip
     normales = config.projet.chemins.data / "normales"
     stockage.ecrire_parquet(enveloppe, normales / "enveloppe_station.parquet")
+
+
+def _satellite_synthetique(config: Config) -> None:
+    """Deux mois de NDVI (dont un provisoire) pour la zone des fixtures, et un hiver de crue."""
+
+    def ligne(
+        emprise: str, mois: str, indice: str, classe_ocs: str | None, **valeurs: object
+    ) -> dict[str, object]:
+        base: dict[str, object] = {
+            "emprise": emprise, "mois": mois, "indice": indice, "classe_ocs": classe_ocs,
+            "valeur_brute": None, "rang": None, "n_annees_ref": None, "valeur": None,
+            "classe": None, "n_pixels": None, "pct_valides": 100.0, "hors_reference": False,
+            "version_methodo": "D18",
+        }  # fmt: skip
+        return base | valeurs
+
+    zone = "ILE_NOIRMOUTIER"
+    lignes = [
+        ligne(zone, "2026-06", "ndvi", "pin_maritime", valeur_brute=-0.02, rang=3.0, n_annees_ref=8,
+              valeur=-0.4, classe=3, n_pixels=2500, hors_reference=True,
+              detail=json.dumps({"mediane": 0.7, "mediane_ref": 0.72, "n_valides": 2400})),
+        ligne(zone, "2026-07", "ndvi", "pin_maritime", valeur_brute=-0.09, rang=1.0, n_annees_ref=8,
+              valeur=-1.8, classe=1, n_pixels=2500, hors_reference=True,
+              detail=json.dumps({"mediane": 0.6, "mediane_ref": 0.69, "n_valides": 2300,
+                                 "provisoire": True})),
+        ligne(zone, "2026-07", "ndvi", "orge", pct_valides=40.0, n_pixels=179,
+              detail=json.dumps({"mediane": 0.5, "mediane_ref": 0.5, "n_valides": 70,
+                                 "motif": "groupe trop petit", "provisoire": True})),
+        ligne(zone, "2026-07", "ndmi", "pin_maritime", valeur_brute=-0.05, rang=2.0, n_annees_ref=8,
+              valeur=-1.1, classe=2, n_pixels=2500, hors_reference=True,
+              detail=json.dumps({"mediane": 0.3, "mediane_ref": 0.35, "n_valides": 2300,
+                                 "provisoire": True})),
+        ligne("marais_poitevin", "2026-01", "crue", None, valeur_brute=907.9, rang=9.0,
+              n_annees_ref=11, hors_reference=True,
+              detail=json.dumps({"mediane_ref": 505.4, "n_passages": 4})),
+    ]  # fmt: skip
+    tendance = pd.DataFrame(
+        [{"marais": "marais_poitevin", "variante": "fixe", "n_hivers": 11, "premier_hiver": 2015,
+          "dernier_hiver": 2025, "mediane_ha": 504.3, "pente_ha_par_an": 12.8,
+          "pente_ic95_bas": -63.0, "pente_ic95_haut": 81.9, "tau_kendall": 0.09, "p_kendall": 0.76}]
+    )  # fmt: skip
+    stockage.ecrire_parquet(
+        tendance, config.projet.chemins.data / "satellite" / "crue_tendance.parquet"
+    )
+    table = pd.DataFrame(lignes).astype(
+        {"n_annees_ref": "Int64", "classe": "Int64", "n_pixels": "Int64"}
+    )
+    stockage.ecrire_parquet(
+        table, config.projet.chemins.data / "satellite" / "satellite_mois.parquet"
+    )
 
 
 @pytest.fixture
@@ -180,6 +235,57 @@ def test_dernier_releve_au_dimanche() -> None:
     assert [resultat[s]["valeur"] for s in semaines[1:]] == [1, 2, 2]  # le 5/10 est en W41
 
 
+def test_satellite_accueil_et_mois(client_base: TestClient) -> None:
+    accueil = client_base.get("/satellite").json()
+    assert accueil["derniere"] == "2026-07" and accueil["mois"] == ["2026-07", "2026-06"]
+    assert accueil["provisoires"] == ["2026-07"] and accueil["version_methodo"] == "D18"
+    assert "pin_maritime" in {c["id"] for c in accueil["classes_ocs"]}
+    assert [m["id"] for m in accueil["marais"]] == ["marais_poitevin", "marais_breton"]
+    assert accueil["references"]["ndvi_ndmi"] == {"debut": 2018, "fin": 2025}
+    lignes = client_base.get("/satellite/mois/2026-07").json()["lignes"]
+    assert [(r["indice"], r["classe_ocs"]) for r in lignes] == [
+        ("ndmi", "pin_maritime"), ("ndvi", "orge"), ("ndvi", "pin_maritime"),
+    ]  # la crue n'est pas un indice de zone  # fmt: skip
+    pin = next(r for r in lignes if r["indice"] == "ndvi" and r["classe_ocs"] == "pin_maritime")
+    assert (pin["classe"], pin["rang"], pin["mediane_ref"], pin["provisoire"]) == (
+        1,
+        1.0,
+        0.69,
+        True,
+    )
+    orge = next(r for r in lignes if r["classe_ocs"] == "orge")
+    assert orge["motif"] == "groupe trop petit" and orge["classe"] is None
+    assert client_base.get("/satellite/mois/2019-07").status_code == 404
+
+
+def test_satellite_serie_et_crue(client_base: TestClient) -> None:
+    serie = client_base.get(
+        "/satellite/zones/ILE_NOIRMOUTIER/series?classe_ocs=pin_maritime&indice=ndvi"
+    ).json()
+    assert [p["mois"] for p in serie["points"]] == ["2026-06", "2026-07"]
+    assert serie["libelle"] and serie["points"][0]["provisoire"] is None
+    borne = client_base.get(
+        "/satellite/zones/ILE_NOIRMOUTIER/series?classe_ocs=pin_maritime&debut=2026-07"
+    ).json()
+    assert [p["mois"] for p in borne["points"]] == ["2026-07"]
+    assert client_base.get("/satellite/zones/INCONNUE/series?classe_ocs=orge").status_code == 404
+    assert client_base.get(
+        "/satellite/zones/ILE_NOIRMOUTIER/series?classe_ocs=quinoa"
+    ).status_code == 404  # fmt: skip
+    crue = client_base.get("/satellite/crue").json()
+    assert crue["reference"] == {"debut": 2015, "fin": 2025}
+    poitevin, breton = crue["marais"]
+    assert poitevin["id"] == "marais_poitevin" and breton["points"] == []
+    assert (
+        poitevin["tendance"]["pente_ha_par_an"] == 12.8 and poitevin["tendance"]["n_hivers"] == 11
+    )
+    assert "marais" not in poitevin["tendance"] and breton["tendance"] is None
+    assert (poitevin["points"][0]["valeur_brute"], poitevin["points"][0]["n_passages"]) == (
+        907.9,
+        4,
+    )
+
+
 def test_page_statique_non_indexee() -> None:
     html = (api.DASHBOARD / "index.html").read_text(encoding="utf-8")
     statique = export.page_statique(html)
@@ -201,3 +307,19 @@ def test_export_du_site(client_base: TestClient, tmp_path: Path) -> None:
                    if f["properties"]["station_id"] == PIEZO)  # fmt: skip
     serie = json.loads((sortie / "donnees" / "series" / "stations" / f"{fichier}.json").read_text())
     assert serie["chronique"]["points"] and serie["enveloppe"]["pas"] == "mois"
+    # brique satellite : mois par année, séries par zone, crue ; pages et scripts copiés
+    satellite = sortie / "donnees" / "satellite"
+    assert json.loads((satellite / "accueil.json").read_text())["derniere"] == "2026-07"
+    mois = json.loads((satellite / "mois" / "2026.json").read_text())
+    assert sorted(mois) == ["2026-06", "2026-07"]
+    pin = next(
+        r for r in mois["2026-07"] if r["indice"] == "ndvi" and r["classe_ocs"] == "pin_maritime"
+    )
+    assert (pin["classe"], pin["n_pixels"]) == (1, 2500)
+    series = json.loads((satellite / "series" / "ILE_NOIRMOUTIER.json").read_text())
+    assert [p["mois"] for p in series["ndvi"]["pin_maritime"]] == ["2026-06", "2026-07"]
+    assert "n_pixels" not in series["ndvi"]["pin_maritime"][0]  # seulement dans les lignes du mois
+    assert json.loads((satellite / "crue.json").read_text())["marais"][0]["points"]
+    for fichier in ("satellite.html", "satellite.js", "commun.js"):
+        assert (sortie / fichier).exists()
+    assert "statique: true" in (sortie / "satellite.html").read_text()

@@ -44,6 +44,20 @@ button, input { font: inherit; }
 .semaine button:disabled { opacity: .4; cursor: default; }
 .bouton[aria-pressed="true"] { background: var(--texte-1); color: #fff; border-color: var(--texte-1); }
 
+/* Pages du dashboard (hebdomadaire, satellite) */
+.onglets { display: flex; gap: 4px; padding: 0 20px; background: var(--surface-1); border-bottom: 1px solid var(--trait); }
+.onglets a {
+  padding: 8px 14px; color: var(--texte-2); text-decoration: none; font-size: 13px;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.onglets a:hover { color: var(--texte-1); }
+.onglets a[aria-current="page"] { color: var(--texte-1); border-bottom-color: var(--accent); font-weight: 600; }
+.semaine select { padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: #fff; font: inherit; }
+.choix-sat { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 20px 0; }
+.choix-sat label { display: flex; align-items: center; gap: 6px; color: var(--texte-2); }
+.choix-sat select { padding: 5px 8px; border: 1px solid var(--trait); border-radius: 6px; background: #fff; font: inherit; max-width: 280px; }
+.choix-sat .note { margin: 0; }
+
 .bandeau {
   margin: 0; padding: 9px 20px; background: #fff4d6; color: #5c4400;
   border-bottom: 1px solid #f0dca0; font-size: 13px;
@@ -160,3 +174,7 @@ td.nombre, th.nombre { text-align: right; font-variant-numeric: tabular-nums; }
   .carte-bloc { min-height: 460px; }
   .panneau { max-height: none; min-height: 0; }
 }
+
+td button.lien { text-align: left; }
+.tableau.complet { max-height: none; overflow: visible; }
+tr.selection td { background: var(--surface-0); font-weight: 600; }

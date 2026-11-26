@@ -1,10 +1,11 @@
 """Export statique du dashboard (GitHub Pages) : `make site`, publié par `make pages`.
 
 Interroge l'API en interne (mêmes requêtes, même logique) et écrit dans le dossier de sortie :
-- le dashboard (`index.html`, `app.js`, `style.css`) en mode statique, avec une balise qui
-  demande aux moteurs de recherche de ne pas indexer le site ;
+- le dashboard (pages `index.html` et `satellite.html`, scripts, `style.css`) en mode statique,
+  avec une balise qui demande aux moteurs de recherche de ne pas indexer le site ;
 - `donnees/` : contours des zones et des stations (une seule fois), indices et synthèse de
-  chaque semaine (un fichier par année), séries complètes par zone et par station.
+  chaque semaine (un fichier par année), séries complètes par zone et par station ;
+- `donnees/satellite/` : brique satellite (mois par année, séries par zone, crue des marais).
 
 Les retenues et ONDE prennent, pour chaque semaine, le dernier relevé au dimanche, comme
 `GET /stations`. Lancement : `python -m api.export <dossier>` (PostGIS démarré, `.env`)."""
@@ -69,19 +70,64 @@ def derniers_au_dimanche(
     return resultat
 
 
+PAGES = ("index.html", "satellite.html")
+SCRIPTS = ("app.js", "satellite.js", "commun.js")
+PROPRIETES_SATELLITE = (
+    "valeur_brute", "rang", "n_annees_ref", "valeur", "classe", "pct_valides", "hors_reference",
+    "mediane", "mediane_ref", "motif", "provisoire",
+)  # fmt: skip
+
+
 def page_statique(html: str) -> str:
-    """Dashboard en mode statique, non indexé par les moteurs de recherche."""
+    """Page du dashboard en mode statique, non indexée par les moteurs de recherche."""
     html = html.replace(
         '<meta name="viewport"',
         '<meta name="robots" content="noindex, nofollow">\n  <meta name="viewport"',
         1,
     )
-    return html.replace(
-        '<script type="module" src="app.js"></script>',
-        "<script>window.OBSERVATOIRE = { statique: true };</script>\n"
-        '  <script type="module" src="app.js"></script>',
-        1,
+    for script in SCRIPTS:
+        html = html.replace(
+            f'<script type="module" src="{script}"></script>',
+            "<script>window.OBSERVATOIRE = { statique: true };</script>\n"
+            f'  <script type="module" src="{script}"></script>',
+            1,
+        )
+    return html
+
+
+def exporter_satellite(donnees: Path, client: TestClient, tailles: dict[str, int]) -> None:
+    """Brique satellite : un fichier par année (tous les mois, zones et classes), les séries de
+    chaque zone, la crue des marais. Sans donnée satellite en base, rien n'est écrit."""
+    accueil = client.get("/satellite")
+    if accueil.status_code == 503:
+        return
+    accueil.raise_for_status()
+    meta = accueil.json()
+    dossier = donnees / "satellite"
+    tailles["satellite"] += ecrire(dossier / "accueil.json", meta)
+    par_annee: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(dict)
+    series: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
     )
+    for mois in sorted(meta["mois"]):
+        reponse = client.get(f"/satellite/mois/{mois}")
+        reponse.raise_for_status()
+        lignes = []
+        for ligne in reponse.json()["lignes"]:
+            propres = garder(ligne, PROPRIETES_SATELLITE)
+            cle = {k: ligne[k] for k in ("zone_id", "indice", "classe_ocs")}
+            lignes.append(cle | garder(ligne, ("n_pixels",)) | propres)
+            series[ligne["zone_id"]][ligne["indice"]][ligne["classe_ocs"]].append(
+                {"mois": mois} | propres
+            )
+        par_annee[mois[:4]][mois] = lignes
+    for annee, mois in par_annee.items():
+        tailles["satellite"] += ecrire(dossier / "mois" / f"{annee}.json", mois)
+    for zone_id, par_indice in series.items():
+        tailles["satellite"] += ecrire(dossier / "series" / f"{zone_id}.json", par_indice)
+    crue = client.get("/satellite/crue")
+    if crue.status_code == 200:
+        tailles["satellite"] += ecrire(dossier / "crue.json", crue.json())
 
 
 def exporter(sortie: Path, client: TestClient) -> dict[str, int]:
@@ -153,11 +199,14 @@ def exporter(sortie: Path, client: TestClient) -> dict[str, int]:
             {s: hebdo[s] for s in semaines if s.startswith(annee)},
         )
 
-    for fichier in ("app.js", "style.css"):
+    exporter_satellite(donnees, client, tailles)
+
+    for fichier in (*SCRIPTS, "style.css"):
         shutil.copy(DASHBOARD / fichier, sortie / fichier)
-    (sortie / "index.html").write_text(
-        page_statique((DASHBOARD / "index.html").read_text(encoding="utf-8")), encoding="utf-8"
-    )
+    for page in PAGES:
+        (sortie / page).write_text(
+            page_statique((DASHBOARD / page).read_text(encoding="utf-8")), encoding="utf-8"
+        )
     (sortie / ".nojekyll").touch()  # GitHub Pages : servir les fichiers tels quels
     return dict(tailles)
 

@@ -107,9 +107,20 @@ def test_reconstruction_depuis_data(config: Config, client: ClientHttp) -> None:
         }
     ).to_parquet(satellite)
 
+    pd.DataFrame(  # un marais avec tendance, un sans (hivers trop peu nombreux)
+        {
+            "marais": ["marais_poitevin", "marais_breton"], "variante": ["fixe", "fixe"],
+            "n_hivers": [11, 3], "premier_hiver": [2015, 2022], "dernier_hiver": [2025, 2024],
+            "mediane_ha": [504.3, 300.0], "pente_ha_par_an": [12.8, None],
+            "pente_ic95_bas": [-63.0, None], "pente_ic95_haut": [81.9, None],
+            "tau_kendall": [0.09, None], "p_kendall": [0.76, None],
+        }
+    ).to_parquet(satellite.parent / "crue_tendance.parquet")  # fmt: skip
+
     effectifs = chargement.reconstruire(config, base)
     assert effectifs[chargement.PROJETS_QGIS] == 1
     assert effectifs["idx.satellite_mois"] == 2
+    assert effectifs["idx.crue_tendance"] == 2
     assert effectifs["ref.zone"] == 1
     with base.connect() as connexion:  # poids de la configuration, non ceux du fichier
         poids: dict[str, float] = connexion.execute(

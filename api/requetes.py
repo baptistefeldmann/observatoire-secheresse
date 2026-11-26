@@ -176,3 +176,53 @@ FROM idx.composite_zone c JOIN ref.zone z USING (zone_id)
 GROUP BY c.zone_id, z.libelle, annee
 ORDER BY c.zone_id, annee
 """
+
+
+# --- Brique satellite (V2, hors composite) : `idx.satellite_mois` ---------------------------------
+# `emprise` est une zone du projet (NDVI, NDMI) ou un marais (crue) ; `valeur_brute` est l'anomalie
+# (NDVI, NDMI) ou la surface de crue en hectares. Le rang vaut 1 pour la valeur la plus basse
+# (la plus sèche, ou la moins inondée) de la référence ; la médiane, la médiane de la référence, le
+# motif d'une valeur absente et le mois provisoire sont dans `detail`.
+
+SATELLITE_COLONNES = """
+       valeur_brute, rang, n_annees_ref, valeur, classe, n_pixels, pct_valides, hors_reference,
+       (detail->>'mediane')::float8 AS mediane, (detail->>'mediane_ref')::float8 AS mediane_ref,
+       detail->>'motif' AS motif, (detail->>'provisoire')::boolean AS provisoire
+"""
+
+SATELLITE_MOIS = """
+SELECT mois, bool_or(coalesce((detail->>'provisoire')::boolean, false)) AS provisoire
+FROM idx.satellite_mois
+WHERE indice IN ('ndvi', 'ndmi')
+GROUP BY mois
+ORDER BY mois DESC
+"""
+
+SATELLITE_DU_MOIS = f"""
+SELECT emprise AS zone_id, indice, classe_ocs,{SATELLITE_COLONNES}
+FROM idx.satellite_mois
+WHERE mois = :mois AND indice IN ('ndvi', 'ndmi')
+ORDER BY emprise, indice, classe_ocs
+"""
+
+SATELLITE_SERIE = f"""
+SELECT mois,{SATELLITE_COLONNES}
+FROM idx.satellite_mois
+WHERE emprise = :zone_id AND indice = :indice AND classe_ocs = :classe_ocs
+  AND mois BETWEEN :debut AND :fin
+ORDER BY mois
+"""
+
+SATELLITE_TENDANCE = """
+SELECT marais, n_hivers, premier_hiver, dernier_hiver, mediane_ha, pente_ha_par_an,
+       pente_ic95_bas, pente_ic95_haut, tau_kendall, p_kendall
+FROM idx.crue_tendance
+WHERE variante = :variante
+"""
+
+SATELLITE_CRUE = f"""
+SELECT emprise AS marais, mois,{SATELLITE_COLONNES}, (detail->>'n_passages')::int AS n_passages
+FROM idx.satellite_mois
+WHERE indice = 'crue'
+ORDER BY emprise, mois
+"""

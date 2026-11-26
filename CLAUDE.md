@@ -10,7 +10,7 @@ Pour reprendre le projet, lire d'abord `passation.md` (état d'avancement, erreu
 - **Semaine ISO** (`AAAA-Www`) comme unité de temps du suivi.
 - **Jamais de valeurs brutes agrégées entre variables** : toujours passer par un indice standardisé (§6 de la spec).
 - **Échelle fixe dans le temps (D10)** : la référence reste 1991-2020 (références hors période figées à 2025), jamais glissante ; les valeurs restent bornées. L'indicateur du changement climatique est la part des semaines en classe 1, pas l'intensité des records.
-- **Toute modification de la méthode** = une nouvelle décision numérotée dans `docs/methodologie.md` (options chiffrées sur les vraies données, validée par l'utilisateur), `indices.version_methodo` mis à jour dans `config/projet.yaml`, indices recalculés, validation relancée, documents à jour. Décisions actuelles : D1 à D18 (D15 : brique satellite V2 ; D16 : référence de la crue Sentinel-1 ; D17 : seuils des règles de classes, dates minimales, publication ; D18 : agrégats zone × classe, anomalie, rang, taille minimale des groupes ; `satellite.version_methodo` = D18, celle des indices du composite reste D14 ; `satellite.composites.version` = D16 : à changer seulement si une décision modifie le calcul des composites, car cela relance les 107 mois, environ 5 h).
+- **Toute modification de la méthode** = une nouvelle décision numérotée dans `docs/methodologie.md` (options chiffrées sur les vraies données, validée par l'utilisateur), `indices.version_methodo` mis à jour dans `config/projet.yaml`, indices recalculés, validation relancée, documents à jour. Décisions actuelles : D1 à D18 et D20 (D15 : brique satellite V2 ; D16 : référence de la crue Sentinel-1 ; D17 : seuils des règles de classes, dates minimales, publication ; D18 : agrégats zone × classe, anomalie, rang, taille minimale des groupes ; D20 : indice de stress de la végétation par zone (D19 réservé aux points ouverts de la V2) ; `satellite.version_methodo` = D20, celle des indices du composite reste D14 ; `satellite.composites.version` = D16 : à changer seulement si une décision modifie le calcul des composites, car cela relance les 107 mois, environ 5 h).
 - `rasters/` n'est ni versionné par Git ni par DVC.
 - Les secrets (Météo-France, Copernicus, DagsHub) sont lus depuis `.env`. Ne jamais les écrire dans le code, la configuration versionnée ou les projets QGIS. Maintenir `.env.example` à jour.
 - Toute étape du pipeline est idempotente.
@@ -37,7 +37,7 @@ make classes       # [V2] classes de la brique satellite mises à la grille -> r
 make crue          # [V2] surface de crue Sentinel-1 par passage -> data/satellite/crue_passages.parquet (réseau, plusieurs heures)
 make crue-mois     # [V2] crue par mois et tendance d'hiver -> data/satellite/ (sans réseau)
 make composites    # [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (réseau, plusieurs heures, reprenable)
-make satellite     # [V2.3] agrégats zone x classe x mois, référence, rang -> data/satellite/satellite_mois.parquet (sans réseau)
+make satellite     # [V2.3, V2.5] agrégats zone x classe x mois, rang ; indice de stress par zone -> data/satellite/satellite_mois.parquet, satellite_zone.parquet (sans réseau)
 make composites-controle  # [V2] qualité et dérive radiométrique des composites -> data/satellite/ (sans réseau)
 make validation    # indices confrontés aux arrêtés sécheresse (VigiEau) -> docs/validation.md
 make hebdo         # job hebdomadaire

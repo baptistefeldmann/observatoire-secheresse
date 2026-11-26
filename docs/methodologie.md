@@ -428,6 +428,21 @@ Forêt, **7 classes** (surfaces du département) : feuillus mélangés et autres
 
 **Limites mesurées** : avec 8 années de référence, les classes sont grossières (le plus bas des 8 ans est en classe 1, le suivant en classe 2) ; avec D17 (2 dates, 75 %), 16 % des lignes ne sont pas publiées, 49 % en décembre.
 
+## D20 — Indice de stress de la végétation par zone : fusion des classes (VALIDÉE le 2026-11-26)
+
+*Proposée et validée le 2026-11-26 (V2.5). Mesures : [spike n°7, section 4.7](spikes/07_v2_chiffrage.md). L'objectif de la brique satellite (D15) est aussi un indice synthétique par zone, que D18 (zone × classe) ne donne pas. Hors composite, comme le reste de la brique (D15). Écart avec la proposition : **le NDMI seul**, choisi par l'utilisateur (la proposition retenait la moyenne du NDVI et du NDMI).*
+
+1. **Indice** : le **NDMI** seul (teneur en eau de la végétation), paramètre `satellite.indice_zone.indice`. Mesures du NDMI pondéré par la surface : corrélation de rang avec le composite 0,65, AUC face aux arrêtés 0,690 (vigilance) et 0,655 (alerte) ; la moyenne NDVI-NDMI donnait 0,67, 0,702 et 0,670, écarts dans le bruit.
+2. **Fusion** : moyenne pondérée des valeurs centrées réduites (D18) des classes publiées de la zone, par la surface de la classe (taille médiane du groupe sur les années, les groupes sous `pixels_min_groupe` n'entrent pas). Jamais de valeurs brutes entre classes : on ne fusionne que des valeurs déjà standardisées par classe (§6 de la spec).
+3. **Restandardisation** sur la référence de la zone, 2018-2025 figée (D10) : rang de Gringorten du mois parmi les mêmes mois de la référence, au moins `annees_ref_min` années, puis valeur centrée réduite (bornée à ± 3) et classe de `config/classes.yaml` ; 2026 hors référence, ajoutée à l'échantillon (D9).
+4. **Publication** : une zone-mois est publiée si les classes présentes pèsent au moins `couverture_min_pct` = 50 % du poids de la zone (de 30 à 75 %, l'AUC ne change pas) ; sinon la ligne existe sans valeur, avec le motif « couverture insuffisante » ; le mois en cours est « provisoire » (D17).
+5. **Trois indices** : `global` (toutes les classes), `foret`, `culture` (cultures et prairies). Le global est porté par les cultures (79 à 96 % de la surface classée en Vendée continentale) ; les forêts, dont le signal est lent (forêts seules : ρ 0,37, AUC 0,60 avec le NDMI), se lisent à part.
+6. **Saison** : avril à octobre (`satellite.indice_zone.mois`), les autres mois n'ont pas de ligne (juin à août : 96 à 99 % des zones publiées ; décembre : 26 %, février : 32 %).
+7. **Hors composite** : l'ajouter au composite demanderait un test de pondération comme D11 ; non fait.
+8. **Stockage** : `data/satellite/satellite_zone.parquet` (DVC), table `idx.satellite_zone` (migration 0008) ; `satellite.version_methodo` passe à D20.
+
+Limites mesurées : accord avec les arrêtés plus faible que le composite (AUC 0,69 contre 0,80), attendu pour une végétation qui réagit avec retard ; huit années de référence donnent des classes grossières ; Bocage vendéen publié 69 % des mois de mai à octobre (D17).
+
 ## Validation par les arrêtés sécheresse
 
 *2026-10-10. Protocole en cours, pas encore une décision.*

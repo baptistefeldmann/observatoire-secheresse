@@ -64,6 +64,7 @@ def test_dashboard_servi_par_l_api(client_api: TestClient) -> None:
         "/satellite/zones/Z/series?classe_ocs=pin_maritime&indice=evi",
         "/satellite/zones/Z/series",  # classe d'occupation du sol obligatoire
         "/satellite/zones/Z/series?classe_ocs=pin_maritime&debut=2026",
+        "/satellite/zones/Z/indice?fin=2026",
     ],
 )
 def test_parametres_invalides(client_api: TestClient, chemin: str) -> None:
@@ -115,7 +116,7 @@ def _satellite_synthetique(config: Config) -> None:
             "emprise": emprise, "mois": mois, "indice": indice, "classe_ocs": classe_ocs,
             "valeur_brute": None, "rang": None, "n_annees_ref": None, "valeur": None,
             "classe": None, "n_pixels": None, "pct_valides": 100.0, "hors_reference": False,
-            "version_methodo": "D18",
+            "version_methodo": "D20",
         }  # fmt: skip
         return base | valeurs
 
@@ -139,6 +140,26 @@ def _satellite_synthetique(config: Config) -> None:
               n_annees_ref=11, hors_reference=True,
               detail=json.dumps({"mediane_ref": 505.4, "n_passages": 4})),
     ]  # fmt: skip
+    zone_indice = pd.DataFrame(  # indice de zone (D20) : global en juillet 2026, forêts sans valeur
+        [
+            {"zone_id": zone, "mois": "2026-07", "indice": "global", "valeur_brute": -0.7,
+             "rang": 1.0, "n_annees_ref": 8, "valeur": -1.5, "classe": 1, "couverture_pct": 100.0,
+             "n_classes": 2, "hors_reference": True, "version_methodo": "D20",
+             "detail": json.dumps({"provisoire": True})},
+            {"zone_id": zone, "mois": "2026-07", "indice": "foret", "valeur_brute": None,
+             "rang": None, "n_annees_ref": None, "valeur": None, "classe": None,
+             "couverture_pct": 10.0, "n_classes": 1, "hors_reference": False,
+             "version_methodo": "D20",
+             "detail": json.dumps({"motif": "couverture insuffisante", "provisoire": True})},
+            {"zone_id": zone, "mois": "2026-06", "indice": "global", "valeur_brute": -0.2,
+             "rang": 3.0, "n_annees_ref": 8, "valeur": -0.4, "classe": 3, "couverture_pct": 100.0,
+             "n_classes": 2, "hors_reference": True, "version_methodo": "D20",
+             "detail": json.dumps({})},
+        ]
+    ).astype({"n_annees_ref": "Int64", "classe": "Int64"})  # fmt: skip
+    stockage.ecrire_parquet(
+        zone_indice, config.projet.chemins.data / "satellite" / "satellite_zone.parquet"
+    )
     tendance = pd.DataFrame(
         [{"marais": "marais_poitevin", "variante": "fixe", "n_hivers": 11, "premier_hiver": 2015,
           "dernier_hiver": 2025, "mediane_ha": 504.3, "pente_ha_par_an": 12.8,
@@ -238,10 +259,13 @@ def test_dernier_releve_au_dimanche() -> None:
 def test_satellite_accueil_et_mois(client_base: TestClient) -> None:
     accueil = client_base.get("/satellite").json()
     assert accueil["derniere"] == "2026-07" and accueil["mois"] == ["2026-07", "2026-06"]
-    assert accueil["provisoires"] == ["2026-07"] and accueil["version_methodo"] == "D18"
+    assert accueil["provisoires"] == ["2026-07"] and accueil["version_methodo"] == "D20"
     assert "pin_maritime" in {c["id"] for c in accueil["classes_ocs"]}
     assert [m["id"] for m in accueil["marais"]] == ["marais_poitevin", "marais_breton"]
     assert accueil["references"]["ndvi_ndmi"] == {"debut": 2018, "fin": 2025}
+    assert accueil["indice_zone"]["indice"] == "ndmi"
+    assert accueil["indice_zone"]["mois"] == [4, 5, 6, 7, 8, 9, 10]
+    assert [i["id"] for i in accueil["indice_zone"]["indices"]] == ["global", "foret", "culture"]
     lignes = client_base.get("/satellite/mois/2026-07").json()["lignes"]
     assert [(r["indice"], r["classe_ocs"]) for r in lignes] == [
         ("ndmi", "pin_maritime"), ("ndvi", "orge"), ("ndvi", "pin_maritime"),
@@ -255,7 +279,21 @@ def test_satellite_accueil_et_mois(client_base: TestClient) -> None:
     )
     orge = next(r for r in lignes if r["classe_ocs"] == "orge")
     assert orge["motif"] == "groupe trop petit" and orge["classe"] is None
+    zones = client_base.get("/satellite/mois/2026-07").json()["zones"]
+    assert [(z["indice"], z["classe"]) for z in zones] == [("foret", None), ("global", 1)]
+    assert zones[1]["rang"] == 1.0 and zones[1]["provisoire"] is True
+    assert zones[0]["motif"] == "couverture insuffisante"
     assert client_base.get("/satellite/mois/2019-07").status_code == 404
+
+
+def test_satellite_indice_de_zone(client_base: TestClient) -> None:
+    indice = client_base.get("/satellite/zones/ILE_NOIRMOUTIER/indice").json()
+    assert set(indice["series"]) == {"global", "foret", "culture"}
+    assert [p["mois"] for p in indice["series"]["global"]] == ["2026-06", "2026-07"]
+    assert indice["series"]["culture"] == [] and "indice" not in indice["series"]["global"][0]
+    borne = client_base.get("/satellite/zones/ILE_NOIRMOUTIER/indice?debut=2026-07").json()
+    assert [p["mois"] for p in borne["series"]["global"]] == ["2026-07"]
+    assert client_base.get("/satellite/zones/INCONNUE/indice").status_code == 404
 
 
 def test_satellite_serie_et_crue(client_base: TestClient) -> None:
@@ -312,6 +350,9 @@ def test_export_du_site(client_base: TestClient, tmp_path: Path) -> None:
     assert json.loads((satellite / "accueil.json").read_text())["derniere"] == "2026-07"
     mois = json.loads((satellite / "mois" / "2026.json").read_text())
     assert sorted(mois) == ["2026-06", "2026-07"]
+    global_ = next(r for r in mois["2026-07"] if r["indice"] == "global")  # indice de zone
+    assert (global_["classe"], global_["couverture_pct"]) == (1, 100.0)
+    assert "classe_ocs" not in global_
     pin = next(
         r for r in mois["2026-07"] if r["indice"] == "ndvi" and r["classe_ocs"] == "pin_maritime"
     )
@@ -319,6 +360,7 @@ def test_export_du_site(client_base: TestClient, tmp_path: Path) -> None:
     series = json.loads((satellite / "series" / "ILE_NOIRMOUTIER.json").read_text())
     assert [p["mois"] for p in series["ndvi"]["pin_maritime"]] == ["2026-06", "2026-07"]
     assert "n_pixels" not in series["ndvi"]["pin_maritime"][0]  # seulement dans les lignes du mois
+    assert [p["mois"] for p in series["zone"]["global"]] == ["2026-06", "2026-07"]
     assert json.loads((satellite / "crue.json").read_text())["marais"][0]["points"]
     for fichier in ("satellite.html", "satellite.js", "commun.js"):
         assert (sortie / fichier).exists()

@@ -53,7 +53,7 @@ composites:  ## [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (r�
 composites-controle:  ## [V2] Qualité et dérive radiométrique des composites -> data/satellite/ (sans réseau)
 	$(PIPELINE) composites-controle
 
-satellite:  ## [V2.3] Agrégats zone x classe x mois, référence et rang -> data/satellite/satellite_mois.parquet (sans réseau)
+satellite:  ## [V2.3, V2.5] Agrégats zone x classe x mois et indice de stress par zone -> data/satellite/satellite_mois.parquet, satellite_zone.parquet (sans réseau)
 	$(PIPELINE) satellite
 
 indices:  ## Indices hebdomadaires de tout l'historique -> data/indices/

@@ -16,13 +16,16 @@ const MOTIFS = {
   "pixels valides insuffisants": "trop peu de pixels sans nuage",
   "référence insuffisante": "référence trop courte pour situer la valeur",
   "groupe trop petit": "groupe d'occupation du sol trop petit",
+  "couverture insuffisante": "classes présentes trop peu étendues dans la zone",
+  "aucune classe publiée": "aucune classe publiée ce mois-ci",
 };
 const PLAGES = { "2 ans": 24, "5 ans": 60, Tout: 1200 }; // en mois
 const SANS_VALEUR = "#c8c8c2";
 
 const etat = {
   territoire: "", version: "", classes: [], seuils: [], mois: [], provisoires: new Set(), classesOcs: [], marais: [],
-  references: null, zones: null, crue: null, courant: null, lignes: [], indice: "ndvi", classeOcs: null,
+  references: null, zones: null, crue: null, courant: null, lignes: [], zonesIndice: [], indiceZone: null,
+  indice: "ndmi", classeOcs: null,
   selection: null, plage: "5 ans",
 };
 let carte;
@@ -39,7 +42,12 @@ function decalerMois(m, pas) {
 }
 const rangTexte = (l) => (l.rang == null ? "—" : `${nombre(l.rang, 1)} sur ${l.n_annees_ref + (l.hors_reference ? 1 : 0)}`);
 const classeOcs = (id) => etat.classesOcs.find((c) => c.id === id);
-const nomOcs = (id) => classeOcs(id)?.nom ?? id;
+const ZONE = "zone:"; // préfixe des choix « indice de la zone » (fusion des classes, D20)
+const modeZone = () => etat.classeOcs?.startsWith(ZONE);
+const sousIndice = () => etat.classeOcs.slice(ZONE.length);
+const nomIndiceZone = (id) => etat.indiceZone.indices.find((i) => i.id === id)?.nom ?? id;
+const nomOcs = (id) => (id?.startsWith(ZONE) ? nomIndiceZone(id.slice(ZONE.length)) : classeOcs(id)?.nom ?? id);
+const nomChoix = () => (modeZone() ? `Stress de la végétation (${INDICES[etat.indice]}) : ${nomOcs(etat.classeOcs)}` : `${INDICES[etat.indice]} · ${nomOcs(etat.classeOcs)}`);
 const libelleAnnee = (m) => `${moisLibelle(m)}${etat.provisoires.has(m) ? " (provisoire)" : ""}`;
 
 // --- Source des données --------------------------------------------------------------------
@@ -49,7 +57,11 @@ const source = STATIQUE ? {
   async mois(mois) {
     const annee = await fichier(`donnees/satellite/mois/${mois.slice(0, 4)}.json`);
     if (!annee[mois]) throw new Error(`mois ${mois} absent de l'export`);
-    return annee[mois];
+    // lignes de classe d'occupation du sol, et indice de la zone (sans classe)
+    return { lignes: annee[mois].filter((l) => l.classe_ocs), zones: annee[mois].filter((l) => !l.classe_ocs) };
+  },
+  async serieZone(zoneId) {
+    return (await fichier(`donnees/satellite/series/${zoneId}.json`)).zone ?? { global: [], foret: [], culture: [] };
   },
   async serie(zoneId, indice, classe) {
     return (await fichier(`donnees/satellite/series/${zoneId}.json`))[indice]?.[classe] ?? [];
@@ -57,7 +69,8 @@ const source = STATIQUE ? {
   crue: () => fichier("donnees/satellite/crue.json"),
 } : {
   generalites: () => Promise.all([api("/"), api("/classes"), api("/satellite"), api("/zones")]),
-  async mois(mois) { return (await api(`/satellite/mois/${mois}`)).lignes; },
+  async mois(mois) { const r = await api(`/satellite/mois/${mois}`); return { lignes: r.lignes, zones: r.zones }; },
+  async serieZone(zoneId) { return (await api(`/satellite/zones/${zoneId}/indice`)).series; },
   async serie(zoneId, indice, classe) {
     return (await api(`/satellite/zones/${zoneId}/series?indice=${indice}&classe_ocs=${classe}`)).points;
   },
@@ -93,15 +106,10 @@ function piecesClasses() {
 
 // --- Lignes du mois ------------------------------------------------------------------------
 
-const lignesChoisies = () => etat.lignes.filter((l) => l.indice === etat.indice && l.classe_ocs === etat.classeOcs);
+const lignesChoisies = () => (modeZone()
+  ? etat.zonesIndice.filter((l) => l.indice === sousIndice())
+  : etat.lignes.filter((l) => l.indice === etat.indice && l.classe_ocs === etat.classeOcs));
 const ligneDeZone = (zoneId) => lignesChoisies().find((l) => l.zone_id === zoneId);
-
-function classeParDefaut() {
-  // La classe publiée dans le plus de zones ce mois-ci (à égalité, la première de la nomenclature)
-  const publiees = new Map();
-  for (const l of etat.lignes) if (l.indice === etat.indice && l.classe) publiees.set(l.classe_ocs, (publiees.get(l.classe_ocs) ?? 0) + 1);
-  return etat.classesOcs.map((c) => c.id).sort((a, b) => (publiees.get(b) ?? 0) - (publiees.get(a) ?? 0))[0];
-}
 
 // --- Carte ---------------------------------------------------------------------------------
 
@@ -151,12 +159,13 @@ function ajouterCouches() {
 }
 
 function contenuBulle(p) {
-  const lignes = [`${INDICES[etat.indice]} · ${nomOcs(etat.classeOcs)}`];
+  const lignes = [nomChoix()];
   if (p.classe) {
     lignes.push(`${p.classe} – ${classe(p.classe).libelle} (${nombre(p.valeur)})`);
-    lignes.push(`Anomalie : ${nombre(p.valeur_brute, 3)} · rang ${rangTexte(p)}`);
+    lignes.push(modeZone() ? `Rang ${rangTexte(p)} · ${p.n_classes} classes, ${nombre(p.couverture_pct, 0)} % de la zone`
+      : `Anomalie : ${nombre(p.valeur_brute, 3)} · rang ${rangTexte(p)}`);
   } else {
-    lignes.push(`Pas de valeur : ${MOTIFS[p.motif] ?? "absente de ce mois"}`);
+    lignes.push(`Pas de valeur : ${MOTIFS[p.motif] ?? (modeZone() ? "publié d'avril à octobre" : "absente de ce mois")}`);
   }
   return el("div", {}, el("div", { class: "bulle-titre" }, p.libelle), ...lignes.map((l) => el("div", { class: "bulle-ligne" }, l)));
 }
@@ -173,10 +182,12 @@ function colorerCarte() {
 
 function legende() {
   document.getElementById("legende").replaceChildren(
-    el("h3", {}, `Classe de la zone : ${INDICES[etat.indice]}, ${nomOcs(etat.classeOcs)}`),
+    el("h3", {}, `Classe de la zone : ${nomChoix()}`),
     el("ul", {}, etat.classes.map((c) => el("li", {}, el("span", { class: "pastille", style: { background: c.couleur } }), `${c.classe} – ${c.libelle}`)),
       el("li", {}, el("span", { class: "pastille", style: { background: SANS_VALEUR } }), "Sans valeur ce mois-ci")),
-    el("p", { class: "note" }, "Classe 1 : végétation très en dessous de la normale de la même classe d'occupation du sol, au même mois."),
+    el("p", { class: "note" }, modeZone()
+      ? `Classe 1 : stress de la végétation très au-dessus de la normale de la zone, au même mois. Moyenne des classes d'occupation du sol (${INDICES[etat.indice]}), pondérée par leur surface ; publiée de ${MOIS_LONGS[etat.indiceZone.mois[0] - 1]} à ${MOIS_LONGS[etat.indiceZone.mois.at(-1) - 1]}.`
+      : "Classe 1 : végétation très en dessous de la normale de la même classe d'occupation du sol, au même mois."),
   );
 }
 
@@ -198,9 +209,10 @@ function tuiles() {
     el("div", { class: "tuile-libelle" }, libelle), el("div", { class: "tuile-valeur" }, valeur),
     el("div", { class: "tuile-detail" }, detail));
   document.getElementById("tuiles").replaceChildren(
-    tuile(`Zones en classes 1-2 (${INDICES[etat.indice]}, ${nomOcs(etat.classeOcs)})`, publiees.length ? `${seches} / ${publiees.length}` : "—",
-      libelleAnnee(etat.courant)),
-    tuile("Zones sans valeur", `${sans.length} / ${choisies.length}`, motif ? MOTIFS[motif] ?? motif : "toutes les zones ont une valeur"),
+    tuile(`Zones en classes 1-2 · ${nomChoix()}`, publiees.length ? `${seches} / ${publiees.length}` : "—",
+      choisies.length ? libelleAnnee(etat.courant) : `indice de zone publié de ${MOIS_LONGS[etat.indiceZone.mois[0] - 1]} à ${MOIS_LONGS[etat.indiceZone.mois.at(-1) - 1]}`),
+    tuile("Zones sans valeur", choisies.length ? `${sans.length} / ${choisies.length}` : "—",
+      motif ? MOTIFS[motif] ?? motif : choisies.length ? "toutes les zones ont une valeur" : "hors saison"),
     ...(etat.crue?.marais ?? []).map((m) => {
       const p = derniereCrue(m);
       return tuile(`Dernière crue publiée : ${m.nom}`, p ? `${nombre(p.valeur_brute, 0)} ha` : "—",
@@ -237,8 +249,19 @@ const complet = (tableauEl) => { tableauEl.classList.add("complet"); return tabl
 function choisirClasse(id) {
   etat.classeOcs = id;
   document.getElementById("classe-ocs").value = id;
+  synchroniserIndice();
   rafraichir();
 }
+
+// L'indice de la zone (D20) est fixé par la configuration : le choix NDVI / NDMI ne vaut que pour une classe
+function synchroniserIndice() {
+  const choix = document.getElementById("indice");
+  if (modeZone()) etat.indice = etat.indiceZone.indice;
+  choix.value = etat.indice;
+  choix.disabled = modeZone();
+}
+
+const grille = (de, a) => { const m = []; for (let x = de; x <= a; x = decalerMois(x, 1)) m.push(x); return m; };
 
 function panneauSynthese() {
   const lignes = etat.lignes.filter((l) => l.indice === etat.indice);
@@ -251,17 +274,41 @@ function panneauSynthese() {
       nombre(mediane(publiees.map((x) => x.valeur_brute)), 3),
     ];
   });
+  const titre = el("div", { class: "panneau-entete" }, el("div", {}, el("h2", {}, modeZone() ? `Stress de la végétation, ${moisLibelle(etat.courant)}` : `${INDICES[etat.indice]} de ${moisLibelle(etat.courant)}`),
+    el("p", { class: "meta" }, `${etat.territoire}${etat.provisoires.has(etat.courant) ? " · mois en cours, provisoire" : ""}`)));
   const blocs = [
-    el("div", { class: "panneau-entete" }, el("div", {}, el("h2", {}, `${INDICES[etat.indice]} de ${moisLibelle(etat.courant)}`),
-      el("p", { class: "meta" }, `${etat.territoire}${etat.provisoires.has(etat.courant) ? " · mois en cours, provisoire" : ""}`))),
+    titre,
+    ...blocsZones(),
     el("p", { class: "note" }, `Chaque classe d'occupation du sol est comparée à elle-même, au même mois, sur ${etat.references.ndvi_ndmi.debut}-${etat.references.ndvi_ndmi.fin}. Cliquer sur une classe pour la voir sur la carte.`),
-    el("h3", {}, "Classes d'occupation du sol"),
+    el("h3", {}, `Classes d'occupation du sol (${INDICES[etat.indice]})`),
     complet(tableau(["Classe", "Zones", "Cl. 1-2", "Anomalie médiane"], rangees, [1, 2, 3])),
     el("p", { class: "note" }, "Zones : publiées / présentes. Cl. 1-2 : nombre de zones où la végétation est très en dessous ou en dessous de la normale."),
   ];
   blocs.push(...blocsCrue());
   return blocs;
 }
+
+function blocsZones() {
+  // Indice de stress de la végétation de chaque zone (D20), de la plus sèche à la plus humide
+  const de = (zoneId, indice) => etat.zonesIndice.find((l) => l.zone_id === zoneId && l.indice === indice);
+  const marque = (l) => (l?.classe ? el("span", { class: "classe", title: `${l.classe} – ${classe(l.classe).libelle}` },
+    el("span", { class: "pastille", style: { background: couleurClasse(l.classe) } }), nombre(l.valeur, 2)) : el("span", { class: "meta", title: MOTIFS[l?.motif] ?? "" }, "—"));
+  if (!etat.zonesIndice.length) {
+    return [el("p", { class: "note" }, `L'indice de stress de la végétation par zone est publié de ${MOIS_LONGS[etat.indiceZone.mois[0] - 1]} à ${MOIS_LONGS[etat.indiceZone.mois.at(-1) - 1]} : pas de valeur en ${moisLibelle(etat.courant)}.`)];
+  }
+  const zones = etat.zones.features.map((f) => f.properties).sort((a, b) => (de(a.zone_id, "global")?.valeur ?? 9) - (de(b.zone_id, "global")?.valeur ?? 9));
+  const rangees = zones.map((z) => [
+    el("button", { class: "lien", onclick: () => selectionner(z.zone_id) }, nomCourt(z.libelle)),
+    marque(de(z.zone_id, "global")), marque(de(z.zone_id, "foret")), marque(de(z.zone_id, "culture")),
+  ]);
+  return [
+    el("h3", {}, `Stress de la végétation par zone (${INDICES[etat.indiceZone.indice]})`),
+    complet(tableau(["Zone", "Global", "Forêts", "Cultures"], rangees)),
+    el("p", { class: "note" }, "Du plus sec au plus humide. Moyenne des classes d'occupation du sol, pondérée par leur surface, située sur la référence de la zone : classe 1 = très sec."),
+  ];
+}
+
+const nomCourt = (libelle) => libelle.replace(/^Bocage - /, "").split(",")[0];
 
 function blocsCrue() {
   if (!etat.crue) return [];
@@ -333,20 +380,84 @@ function grapheSerie(instance, points) {
   });
 }
 
-async function panneauZone(zoneId) {
-  const zone = etat.zones.features.find((f) => f.properties.zone_id === zoneId).properties;
-  const serie = await source.serie(zoneId, etat.indice, etat.classeOcs);
-  const debut = decalerMois(etat.courant, 1 - PLAGES[etat.plage]);
-  const points = serie.filter((p) => p.mois >= debut && p.mois <= etat.courant);
-  const ligne = ligneDeZone(zoneId);
-  const de = (l) => (l?.classe ? `${nombre(l.mediane, 3)} (référence ${nombre(l.mediane_ref, 3)})` : "—");
-  const rangees = etat.classesOcs.map((c) => {
+function rangeesClasses(zoneId) {
+  return etat.classesOcs.map((c) => {
     const l = etat.lignes.find((x) => x.zone_id === zoneId && x.indice === etat.indice && x.classe_ocs === c.id);
     if (!l) return null;
     return [el("button", { class: `lien${c.id === etat.classeOcs ? " selection" : ""}`, onclick: () => choisirClasse(c.id) }, c.nom),
       l.classe ? puceClasseCourte(l.classe) : el("span", { class: "meta", title: MOTIFS[l.motif] ?? "" }, "sans valeur"),
       l.valeur_brute == null ? "—" : `${nombre(l.valeur_brute, 3)} (${rangTexte(l)})`];
   }).filter(Boolean);
+}
+
+const COULEURS_ZONE = { global: "#2a78d6", foret: "#1baf7a", culture: "#eb6834" };
+
+function grapheZone(instance, series, choix, debut, fin) {
+  // Les mois hors saison n'ont pas de point : on les remplit de vides pour ne pas relier octobre à avril
+  const donnee = (indice, garder = () => true) => grille(debut, fin).map((m) => {
+    const p = (series[indice] ?? []).find((x) => x.mois === m);
+    return [dateMois(m), p && p.valeur != null && garder(p) ? p.valeur : null, p ?? { mois: m }];
+  });
+  const autres = Object.keys(COULEURS_ZONE).filter((i) => i !== choix);
+  instance.setOption({
+    animation: false, grid: { left: 36, right: 14, top: 36, bottom: 26 },
+    legend: { top: 0, left: 0, icon: TRAIT, itemWidth: 14, textStyle: { color: GRIS.texte }, data: [nomIndiceZone(choix), ...autres.map(nomIndiceZone), "Hors référence"] },
+    xAxis: axeTemps(),
+    yAxis: { type: "value", min: -3, max: 3, interval: 1, axisLabel: { color: GRIS.texte }, splitLine: { lineStyle: { color: GRIS.grille } } },
+    visualMap: { show: false, type: "piecewise", dimension: 1, seriesIndex: 0, pieces: piecesClasses() },
+    tooltip: { trigger: "axis", axisPointer: { type: "line", lineStyle: { color: "#9a9993" } }, formatter: (params) => {
+      const lignes = params.filter((q) => q.seriesName !== "Hors référence" && q.value[1] !== null).map((q) => {
+        const p = q.value[2];
+        return `${echapper(q.seriesName)} : ${p.classe ? `${p.classe} – ${echapper(classe(p.classe).libelle)} (${nombre(p.valeur)})` : echapper(MOTIFS[p.motif] ?? "pas de valeur")}`;
+      });
+      return `<b>${echapper(moisLibelle(params[0].value[2].mois))}</b><br>${lignes.join("<br>") || "pas de valeur (hors saison)"}`;
+    } },
+    series: [
+      { name: nomIndiceZone(choix), type: "line", data: donnee(choix, (p) => !p.hors_reference), showSymbol: true, symbolSize: 5, lineStyle: { width: 2.5 },
+        markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: GRIS.axe, width: 1 }, data: etat.seuils.map((v) => ({ yAxis: v })) },
+        markArea: { silent: true, itemStyle: { color: "rgba(77,175,74,0.08)" }, data: [[{ yAxis: etat.seuils[2] }, { yAxis: etat.seuils[3] }]] } },
+      ...autres.map((i) => ({ name: nomIndiceZone(i), type: "line", data: donnee(i), showSymbol: false, color: COULEURS_ZONE[i], lineStyle: { width: 1.3, opacity: 0.8 } })),
+      { name: "Hors référence", type: "line", data: donnee(choix, (p) => p.hors_reference), showSymbol: true, symbolSize: 8,
+        lineStyle: { width: 0 }, itemStyle: { color: "#ffffff", borderColor: "#2d2d2b", borderWidth: 1.5 }, color: "#2d2d2b" },
+    ],
+  });
+}
+
+async function panneauZoneIndice(zoneId, zone) {
+  // Indice de stress de la végétation de la zone (D20) : série des trois indices, puis détail par classe
+  const series = await source.serieZone(zoneId);
+  const choix = sousIndice();
+  const debut = decalerMois(etat.courant, 1 - PLAGES[etat.plage]);
+  const dans = (indice) => (series[indice] ?? []).filter((p) => p.mois >= debut && p.mois <= etat.courant);
+  const ligne = etat.zonesIndice.find((l) => l.zone_id === zoneId && l.indice === choix);
+  return [
+    el("div", { class: "panneau-entete" }, el("div", {}, el("h2", {}, zone.libelle),
+      el("p", { class: "meta" }, `${nomChoix()} · ${libelleAnnee(etat.courant)}`)), retour()),
+    el("p", {}, puceClasse(ligne?.classe, ligne?.valeur)),
+    ligne ? el("p", { class: "note" }, ligne.classe
+      ? `Moyenne des ${ligne.n_classes} classes d'occupation du sol publiées (${nombre(ligne.couverture_pct, 0)} % de la surface de la zone) : ${nombre(ligne.valeur_brute, 3)}. Rang ${rangTexte(ligne)} parmi les années de référence, 1 = le plus sec.`
+      : `Pas de valeur : ${MOTIFS[ligne.motif] ?? "absente de ce mois"}.`)
+      : el("p", { class: "note" }, `Indice publié de ${MOIS_LONGS[etat.indiceZone.mois[0] - 1]} à ${MOIS_LONGS[etat.indiceZone.mois.at(-1) - 1]} ; pas de valeur en ${moisLibelle(etat.courant)}.`),
+    el("div", { class: "outils" }, el("span", { class: "meta" }, "Période :"),
+      Object.keys(PLAGES).map((p) => el("button", { class: "bouton", "aria-pressed": String(p === etat.plage), onclick: () => { etat.plage = p; afficherPanneau(); } }, p))),
+    ...blocGraphique("Stress de la végétation de la zone", (g) => grapheZone(g, series, choix, debut, etat.courant),
+      () => dans(choix).map((p) => [moisCourt(p.mois), nombre(p.valeur_brute, 3), nombre(p.valeur), rangTexte(p), p.classe ? `${p.classe} – ${classe(p.classe).libelle}` : "—"]),
+      ["Mois", "Moyenne des classes", "Valeur", "Rang", "Classe"], [1, 2]),
+    el("p", { class: "note" }, "Trait épais : l'indice choisi, coloré par classe ; traits fins : les deux autres. Bande verte : normale (classe 4). Cercle blanc : mois hors de la période de référence."),
+    el("h3", {}, `Détail par classe, ${moisLibelle(etat.courant)} (${INDICES[etat.indice]})`),
+    complet(tableau(["Occupation du sol", "Classe", "Anomalie (rang)"], rangeesClasses(zoneId), [2])),
+  ];
+}
+
+async function panneauZone(zoneId) {
+  const zone = etat.zones.features.find((f) => f.properties.zone_id === zoneId).properties;
+  if (modeZone()) return panneauZoneIndice(zoneId, zone);
+  const serie = await source.serie(zoneId, etat.indice, etat.classeOcs);
+  const debut = decalerMois(etat.courant, 1 - PLAGES[etat.plage]);
+  const points = serie.filter((p) => p.mois >= debut && p.mois <= etat.courant);
+  const ligne = ligneDeZone(zoneId);
+  const de = (l) => (l?.classe ? `${nombre(l.mediane, 3)} (référence ${nombre(l.mediane_ref, 3)})` : "—");
+  const rangees = rangeesClasses(zoneId);
   return [
     el("div", { class: "panneau-entete" }, el("div", {}, el("h2", {}, zone.libelle),
       el("p", { class: "meta" }, `${INDICES[etat.indice]} · ${nomOcs(etat.classeOcs)} · ${libelleAnnee(etat.courant)}`)), retour()),
@@ -377,9 +488,14 @@ function memoriser() {
 function lireAdresse() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (INDICES[p.get("indice")]) etat.indice = p.get("indice");
-  if (classeOcs(p.get("classe"))) etat.classeOcs = p.get("classe");
+  const choix = p.get("classe");
+  if (classeOcs(choix) || (choix?.startsWith(ZONE) && etat.indiceZone.indices.some((i) => i.id === choix.slice(ZONE.length)))) etat.classeOcs = choix;
+  if (!etat.classeOcs) etat.classeOcs = `${ZONE}global`; // par défaut : l'indice de stress de la végétation de la zone
   etat.selection = etat.zones.features.some((f) => f.properties.zone_id === p.get("zone")) ? p.get("zone") : null;
-  return etat.mois.includes(p.get("mois")) ? p.get("mois") : etat.mois[0];
+  if (etat.mois.includes(p.get("mois"))) return p.get("mois");
+  // sans mois demandé, le dernier de la saison de l'indice de zone (le mois en cours en est souvent hors)
+  const saison = (m) => etat.indiceZone.mois.includes(Number(m.slice(5)));
+  return (modeZone() && etat.mois.find(saison)) || etat.mois[0];
 }
 
 // --- Chargement d'un mois ------------------------------------------------------------------
@@ -392,8 +508,7 @@ async function chargerMois(mois) {
   document.getElementById("mois-precedent").disabled = i === etat.mois.length - 1;
   document.getElementById("panneau").style.opacity = 0.55;
   try {
-    etat.lignes = await source.mois(mois);
-    if (!etat.classeOcs) { etat.classeOcs = classeParDefaut(); document.getElementById("classe-ocs").value = etat.classeOcs; }
+    ({ lignes: etat.lignes, zones: etat.zonesIndice } = await source.mois(mois));
     alerte("");
     rafraichir();
   } catch (erreur) {
@@ -427,6 +542,7 @@ async function demarrer() {
     Object.assign(etat, {
       territoire: accueil.territoire, classes: classes.classes, seuils: classes.seuils, mois: sat.mois, provisoires: new Set(sat.provisoires),
       classesOcs: sat.classes_ocs, marais: sat.marais, references: sat.references, version: sat.version_methodo, zones,
+      indiceZone: sat.indice_zone,
     });
     etat.crue = await source.crue().catch(() => null); // facultatif : le reste s'affiche sans
     piedDePage(accueil);
@@ -449,15 +565,17 @@ async function demarrer() {
 
   const groupe = (type, titre) => el("optgroup", { label: titre }, etat.classesOcs.filter((c) => c.type === type).map((c) => el("option", { value: c.id }, c.nom)));
   const choixClasse = document.getElementById("classe-ocs");
-  choixClasse.replaceChildren(groupe("foret", "Forêts"), groupe("culture", "Cultures et prairies"));
+  choixClasse.replaceChildren(
+    el("optgroup", { label: "Indice de la zone (classes fusionnées)" }, etat.indiceZone.indices.map((i) => el("option", { value: `${ZONE}${i.id}` }, i.nom))),
+    groupe("foret", "Forêts, par classe"), groupe("culture", "Cultures et prairies, par classe"));
   choixClasse.addEventListener("change", () => choisirClasse(choixClasse.value));
   const choixIndice = document.getElementById("indice");
   choixIndice.addEventListener("change", () => { etat.indice = choixIndice.value; rafraichir(); });
   document.getElementById("choix-sat").addEventListener("submit", (e) => e.preventDefault());
 
   const mois = lireAdresse();
-  choixIndice.value = etat.indice;
-  if (etat.classeOcs) choixClasse.value = etat.classeOcs;
+  choixClasse.value = etat.classeOcs;
+  synchroniserIndice();
   initialiserLegende();
   initialiserSeparateur(() => carte?.resize());
   await initialiserCarte();

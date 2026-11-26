@@ -112,7 +112,7 @@ chemins:
 # Brique satellite (V2, hors composite). Unité de temps : le mois civil (D15, point 1).
 # NDVI et NDMI : tout le département, par zone de `zones.yaml` et par classe de `nomenclature_ocs.yaml`.
 satellite:
-  version_methodo: "D18"     # indépendant de `indices.version_methodo` (composite, D14)
+  version_methodo: "D20"     # indépendant de `indices.version_methodo` (composite, D14)
   statistiques:
     # Entrée des pixels dans les statistiques de zone × classe et publication (D17, V2.3)
     dates_min_pixel: 2           # dates valides minimum d'un pixel dans le mois
@@ -120,6 +120,12 @@ satellite:
     mois_en_cours_provisoire: true   # le mois en cours est publié, marqué « provisoire »
     annees_ref_min: 6            # années publiées minimum (sur 8) pour situer une valeur dans sa référence (D18)
     pixels_min_groupe: 500       # un groupe zone × classe de moins de 500 pixels (5 ha) n'est jamais publié (D18)
+  indice_zone:
+    # Indice de stress de la végétation par zone : moyenne des valeurs centrées réduites des classes de la
+    # zone, pondérée par leur surface, restandardisée sur la référence de la zone (D20). Hors composite.
+    indice: ndmi                 # NDMI seul (D20, 2026-11-26)
+    mois: [4, 5, 6, 7, 8, 9, 10] # saison de végétation : de avril à octobre
+    couverture_min_pct: 50       # zone-mois publiée si les classes présentes pèsent 50 % du poids de la zone
   composites:
     version: "D16"           # dernière décision qui change le calcul des composites ; un changement relance les 107 mois (environ 5 h)
     # NDVI et NDMI mensuels de Sentinel-2 (médiane des dates du mois), tout le département.

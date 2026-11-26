@@ -3,6 +3,8 @@ règles 2 et 3, surfaces de crue. Aucun raster réel : tableaux synthétiques.""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -182,3 +184,71 @@ def test_groupe_de_moins_de_500_pixels_jamais_publie(config: Config) -> None:
     assert par_zone.loc["petit", ("trop_petit", "min")]
     assert par_zone.loc["limite", ("publie", "min")] and par_zone.loc["limite", ("publie", "max")]
     assert par_zone.loc["grand", ("publie", "min")]
+
+
+# --- Indice de stress de la végétation par zone (D20) -------------------------------------------
+
+
+def _classes_zone(
+    annees: range, par_classe: dict[str, tuple[int, Sequence[float | None]]], mois: str = "07"
+) -> pd.DataFrame:
+    """Table `satellite_mois` réduite au NDMI d'une zone : par classe, la taille (pixels) et la
+    valeur centrée réduite de chaque année (None : non publiée)."""
+    lignes = []
+    for classe, (taille, valeurs) in par_classe.items():
+        for annee, v in zip(annees, valeurs, strict=True):
+            lignes.append(
+                {"emprise": "Z", "mois": f"{annee}-{mois}", "indice": "ndmi", "classe_ocs": classe,
+                 "valeur": v, "n_pixels": taille, "detail": "{}"}
+            )  # fmt: skip
+    table = pd.DataFrame(lignes)
+    table["n_pixels"] = table["n_pixels"].astype("Int64")
+    return table
+
+
+def test_indice_de_zone_moyenne_ponderee_par_la_surface(config: Config) -> None:
+    annees = range(2018, 2027)  # 8 années de référence puis 2026
+    table = _classes_zone(
+        annees,
+        {
+            "pin_maritime": (1000, [-2.0] * 9),  # forêt
+            "ble_tendre": (3000, [1.0] * 9),  # culture
+            "orge": (100, [3.0] * 9),  # sous pixels_min_groupe : sans poids
+        },
+    )
+    z = satellite.indice_zone(config, table)
+    assert set(z["indice"]) == {"global", "foret", "culture"}
+    pris = z[(z["indice"] == "global") & (z["mois"] == "2020-07")].iloc[0]
+    assert pris["valeur_brute"] == pytest.approx((1000 * -2.0 + 3000 * 1.0) / 4000)  # 0,25
+    assert pris["n_classes"] == 2 and pris["couverture_pct"] == pytest.approx(100)
+    culture = z[(z["indice"] == "culture") & (z["mois"] == "2020-07")].iloc[0]
+    assert culture["valeur_brute"] == pytest.approx(1.0)
+
+
+def test_indice_de_zone_restandardise_sur_la_reference(config: Config) -> None:
+    annees = range(2018, 2027)
+    forets = [-1.0, -0.5, 0.0, 0.5, 1.0, -2.0, 2.0, 0.2, -1.5]  # 2026 : -1,5
+    table = _classes_zone(annees, {"pin_maritime": (2000, forets), "ble_tendre": (2000, [0.0] * 9)})
+    z = satellite.indice_zone(config, table)
+    g = z[z["indice"] == "global"].set_index("mois")
+    plus_bas, plus_haut = g.loc["2023-07"], g.loc["2024-07"]
+    assert plus_bas["rang"] == 1  # le plus bas des 8 ans (-1,0 après pondération)
+    assert plus_bas["valeur"] < -1 and plus_bas["classe"] <= 2 and plus_haut["valeur"] > 1
+    assert not plus_bas["hors_reference"] and g.loc["2026-07"]["hors_reference"]
+    assert g.loc["2026-07"]["n_annees_ref"] == 8
+    assert g["valeur"].abs().max() <= 3
+
+
+def test_indice_de_zone_couverture_minimale_et_saison(config: Config) -> None:
+    annees = range(2018, 2027)
+    publiees = [-1.0] * 9
+    table = _classes_zone(
+        annees, {"pin_maritime": (1000, publiees), "ble_tendre": (3000, [None] * 9)}
+    )
+    z = satellite.indice_zone(config, table)
+    g = z[z["indice"] == "global"]
+    assert g["valeur"].isna().all()  # la forêt ne pèse que 25 % du poids de la zone, minimum 50 %
+    assert (g["couverture_pct"] == 25).all() and "couverture insuffisante" in g["detail"].iloc[0]
+    assert z[z["indice"] == "foret"]["valeur_brute"].notna().all()  # forêts seules : 100 %
+    hiver = _classes_zone(annees, {"pin_maritime": (1000, publiees)}, mois="01")
+    assert satellite.indice_zone(config, hiver).empty  # hors saison (avril à octobre)

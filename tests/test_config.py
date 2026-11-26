@@ -154,12 +154,14 @@ def _modifier_imbrique(fichier: Path, chemin: list[str], valeur: object) -> None
 def test_config_satellite_du_depot() -> None:
     config = charger_config(DOSSIER_CONFIG)
     sat = config.projet.satellite
-    assert sat.version_methodo == "D18"
+    assert sat.version_methodo == "D20"
     # D17 : les composites gardent la version D16 (D17 ne change pas leur calcul : pas de relance)
     assert sat.composites.version == "D16"
     assert sat.statistiques.dates_min_pixel == 2
     assert sat.statistiques.pixels_min_zone_pct == 75
     assert sat.statistiques.pixels_min_groupe == 500
+    assert sat.indice_zone.indice == "ndmi" and sat.indice_zone.mois == [4, 5, 6, 7, 8, 9, 10]
+    assert sat.indice_zone.couverture_min_pct == 50
     assert sat.statistiques.mois_en_cours_provisoire
     # D16 : référence fixe publiée, référence « hydro » en contrôle seulement
     assert sat.crue.reference.variante == "fixe"
@@ -221,6 +223,25 @@ def test_filtre_median_pair(copie_config: Path) -> None:
         copie_config / "projet.yaml", ["satellite", "crue", "detection", "filtre_median_px"], 4
     )
     with pytest.raises(ValidationError, match="impaire"):
+        charger_config(copie_config)
+
+
+@pytest.mark.parametrize(
+    ("cle", "valeur", "message"),
+    [
+        ("mois", [4, 13], "mois compris entre 1 et 12"),
+        ("mois", [4, 4, 5], "sans doublon"),
+        ("mois", [], "at least 1 item"),
+        ("couverture_min_pct", 0, "greater than 0"),
+        ("couverture_min_pct", 101, "less than or equal to 100"),
+        ("indice", "evi", "ndvi"),
+    ],
+)
+def test_indice_de_zone_invalide(
+    copie_config: Path, cle: str, valeur: object, message: str
+) -> None:
+    _modifier_imbrique(copie_config / "projet.yaml", ["satellite", "indice_zone", cle], valeur)
+    with pytest.raises(ValidationError, match=message):
         charger_config(copie_config)
 
 

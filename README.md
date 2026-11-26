@@ -156,7 +156,7 @@ make crue                 # [V2] surface de crue Sentinel-1 par passage -> data/
 make crue-mois            # [V2] crue par mois et tendance d'hiver -> data/satellite/ (sans réseau)
 make composites           # [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (réseau, ~12 min par mois, reprenable, non versionné)
 make composites-controle  # [V2] qualité et dérive radiométrique -> data/satellite/ (sans réseau)
-make satellite           # [V2.3] agrégats zone x classe x mois, référence et rang -> data/satellite/satellite_mois.parquet (sans réseau)
+make satellite           # [V2.3, V2.5] agrégats zone x classe x mois et indice de stress par zone -> data/satellite/satellite_mois.parquet, satellite_zone.parquet (sans réseau)
 make db-rebuild
 make validation           # indices confrontés aux arrêtés sécheresse -> docs/validation.md (~5 s)
 ```
@@ -341,7 +341,8 @@ L'API sert les indices au dashboard (étape 9) et à tout autre client, en lectu
 | `GET /semaines/{semaine}/synthese` | synthèse départementale : composite par zone et répartition des classes, stations, dernières campagnes ONDE, remplissage total des retenues comparé aux années précédentes |
 | `GET /recurrence` | récurrence des sécheresses : par zone et par année, nombre de semaines en classe 1 et en classes 1-2, semaines au composite partiel, période de référence ; part attendue sur la référence (10 %) |
 | `GET /satellite` | [V2] brique satellite : mois disponibles (dont provisoires), classes d'occupation du sol, marais, périodes de référence, version de méthode |
-| `GET /satellite/mois/{mois}` | [V2] NDVI et NDMI d'un mois (`AAAA-MM`) : une ligne par zone, indice et classe d'occupation du sol (médiane, anomalie, rang, valeur centrée réduite, classe, motif d'une valeur absente) |
+| `GET /satellite/mois/{mois}` | [V2] NDVI et NDMI d'un mois (`AAAA-MM`) : une ligne par zone, indice et classe d'occupation du sol (médiane, anomalie, rang, valeur centrée réduite, classe, motif d'une valeur absente) ; `zones` : l'indice de stress de chaque zone (D20) |
+| `GET /satellite/zones/{zone_id}/indice?debut=&fin=` | [V2.5] indice de stress de la végétation d'une zone (D20) : série mensuelle du global, des forêts et des cultures et prairies (NDMI, moyenne des classes pondérée par la surface, située sur la référence de la zone), d'avril à octobre |
 | `GET /satellite/zones/{zone_id}/series?classe_ocs=&indice=&debut=&fin=` | [V2] série mensuelle d'une zone pour une classe d'occupation du sol |
 | `GET /satellite/crue` | [V2] surface de crue des marais en hectares, de décembre à mars, avec rang dans la référence (pas de classe) et tendance des hivers (pente de Theil-Sen en ha par an, intervalle à 95 %, test de Kendall : `idx.crue_tendance`) |
 | `GET /sante` | disponibilité de la base |
@@ -364,7 +365,8 @@ Fichiers : `dashboard/index.html`, `app.js`, `style.css`. Sans framework ni comp
 
 <http://localhost:8010/dashboard/satellite.html>, deuxième onglet du dashboard (bandeau sous l'en-tête). Unité de temps : le mois civil, hors semaine ISO ; hors composite.
 
-- **En haut** : choix du mois (provisoire pour le mois en cours), de l'indice (NDVI ou NDMI) et de la classe d'occupation du sol ; chiffres clés : zones en classes 1-2 pour ce choix, zones sans valeur et leur motif, dernière crue publiée de chaque marais.
+- **Indice de stress de la végétation par zone** (D20), vue par défaut : moyenne des classes d'occupation du sol (NDMI), pondérée par leur surface et située sur la référence de la zone, en trois indices (global, forêts, cultures et prairies), d'avril à octobre. Un choix « Indice de la zone » dans la liste d'occupation du sol ; les classes se voient une à une plus bas dans la liste.
+- **En haut** : choix du mois (provisoire pour le mois en cours), de l'indice (NDVI ou NDMI, fixé au NDMI pour l'indice de zone) et de l'occupation du sol (indice de zone ou une classe) ; chiffres clés : zones en classes 1-2 pour ce choix, zones sans valeur et leur motif, dernière crue publiée de chaque marais.
 - **Carte** : zones colorées par la classe (échelle à 7 classes) de la classe d'occupation du sol choisie, comparée à elle-même au même mois sur 2018-2025 ; gris : pas de valeur (pixels valides insuffisants, référence trop courte, groupe trop petit). Survol : classe, anomalie, rang.
 - **Panneau** : par défaut, le tableau des classes d'occupation du sol du mois (cliquer pour la voir sur la carte) et la crue des marais en hiver (hectares par mois, médiane de la référence, rang, tendance des 11 hivers : aucune détectable). Clic sur une zone : sa série mensuelle pour la classe choisie (valeur centrée réduite, mois hors référence en cercle blanc) et toutes ses classes du mois.
 - **Lien partageable** : `/dashboard/satellite.html#mois=2025-07&indice=ndvi&classe=pin_maritime&zone=SUD_VENDEE`.
@@ -425,7 +427,7 @@ logs/        rapports du job hebdomadaire, non versionnés
 | Document | Contenu |
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | spécification de référence : architecture, sources, schéma, méthode, phases V1 à V4 |
-| [`docs/methodologie.md`](docs/methodologie.md) | décisions de méthode D1 à D18 et contrôles chiffrés (elles priment sur la spec) |
+| [`docs/methodologie.md`](docs/methodologie.md) | décisions de méthode D1 à D18 et D20 et contrôles chiffrés (elles priment sur la spec) |
 | [`docs/validation.md`](docs/validation.md) | indices confrontés aux arrêtés sécheresse, généré par `make validation` |
 | [`docs/acces_distant.md`](docs/acces_distant.md) | QGIS, dashboard et API depuis un poste Windows par tunnel SSH |
 | [`docs/workflow.svg`](docs/workflow.svg) | schéma du workflow complet (section 2) |

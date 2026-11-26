@@ -22,6 +22,11 @@ plus un arbre ; quand l'été de l'année n'est pas encore calculé, on garde l'
 précédente. Règle 3 (une fois pour toutes, médiane des années de référence) : un pixel dont l'écart
 de NDVI entre l'été et l'hiver contredit le feuillage de sa classe est écarté.
 
+[V2.5, D20] Indice de stress de la végétation par zone (`satellite_zone.parquet`) : moyenne des
+valeurs centrées réduites du NDMI des classes de la zone, pondérée par leur surface, restandardisée
+sur la référence de la zone ; trois indices (global, forêts, cultures et prairies), d'avril à
+octobre.
+
 Les surfaces de crue (marais, décembre à mars seulement, D16) sont ajoutées sans classe : valeur
 brute en hectares et rang parmi les mêmes mois des années de référence de Sentinel-1.
 """
@@ -49,6 +54,26 @@ NDVI, NDMI, CRUE = "ndvi", "ndmi", "crue"
 MOIS_CRUE = (12, 1, 2, 3)  # D16 : seule la fenêtre d'hiver se lit
 LARGEUR = 20001  # valeurs entières de −10000 à 10000 (indice × 10000)
 DECALAGE = 10000
+INDICES_ZONE = {  # indice de zone (D20) -> types de classes fusionnés
+    "global": ("foret", "culture"),
+    "foret": ("foret",),
+    "culture": ("culture",),
+}
+COLONNES_ZONE = [
+    "zone_id",
+    "mois",
+    "indice",
+    "valeur_brute",
+    "rang",
+    "n_annees_ref",
+    "valeur",
+    "classe",
+    "couverture_pct",
+    "n_classes",
+    "hors_reference",
+    "detail",
+    "version_methodo",
+]
 COLONNES = [
     "emprise",
     "mois",
@@ -501,9 +526,113 @@ def construire(config: Config) -> pd.DataFrame:
     ]
 
 
-def calculer(config: Config) -> pd.DataFrame:
+def indice_zone(config: Config, table: pd.DataFrame) -> pd.DataFrame:
+    """[D20] Indice de stress de la végétation par zone, à partir de `satellite_mois`.
+
+    Pour chaque zone et chaque mois de la saison (`indice_zone.mois`) : moyenne des valeurs
+    centrées réduites des classes publiées, pondérée par la surface de la classe (taille médiane
+    du groupe sur les années). Les groupes sous `pixels_min_groupe` n'entrent pas dans le poids.
+    La zone-mois est publiée si les classes présentes pèsent au moins `couverture_min_pct` du
+    poids de la zone ; la moyenne est ensuite située sur la référence de la zone (rang de
+    Gringorten, comme D10 pour le composite), puis classée. Trois indices : global, forêts,
+    cultures et prairies."""
+    cfg = config.projet.satellite.indice_zone
+    stat = config.projet.satellite.statistiques
+    ref = config.projet.periode_reference.sentinel2
+    types = {c.id: "foret" for c in config.nomenclature_ocs.foret.classes} | {
+        c.id: "culture" for c in config.nomenclature_ocs.cultures.classes
+    }
+    d = table[(table["indice"] == cfg.indice) & table["classe_ocs"].notna()].copy()
+    d["annee"] = d["mois"].str[:4].astype(int)
+    d["mois_civil"] = d["mois"].str[5:7].astype(int)
+    d = d[d["mois_civil"].isin(cfg.mois)].copy()
+    d["type"] = d["classe_ocs"].map(types)
+    d["poids"] = d.groupby(["emprise", "classe_ocs"])["n_pixels"].transform(
+        lambda s: float(s.astype(float).median())
+    )
+    d = d[d["poids"] >= stat.pixels_min_groupe].copy()
+    d["provisoire"] = [bool(json.loads(t).get("provisoire", False)) for t in d["detail"]]
+    morceaux: list[pd.DataFrame] = []
+    for nom, de_types in INDICES_ZONE.items():
+        s = d[d["type"].isin(de_types)]
+        if s.empty:
+            continue
+        attendu = s.drop_duplicates(["emprise", "classe_ocs"]).groupby("emprise")["poids"].sum()
+        publiees = s[s["valeur"].notna()]
+        publiees = publiees.assign(wz=publiees["poids"] * publiees["valeur"])
+        g = s.groupby(["emprise", "mois", "annee", "mois_civil"], as_index=False).agg(
+            n_attendues=("classe_ocs", "nunique"), provisoire=("provisoire", "any")
+        )
+        p = publiees.groupby(["emprise", "mois"], as_index=False).agg(
+            wz=("wz", "sum"), w=("poids", "sum"), n_classes=("classe_ocs", "size")
+        )
+        g = g.merge(p, on=["emprise", "mois"], how="left")
+        for colonne in ("wz", "w", "n_classes"):
+            g[colonne] = g[colonne].fillna(0.0)
+        g["couverture_pct"] = 100 * g["w"] / g["emprise"].map(attendu)
+        g["brut"] = g["wz"] / g["w"].where(g["w"] > 0)
+        g["publie"] = (g["couverture_pct"] >= cfg.couverture_min_pct) & g["brut"].notna()
+        g = g.rename(columns={"emprise": "zone_id"})
+        g = classer_serie(config, g, ["zone_id"], "brut", (ref.debut, ref.fin), stat.annees_ref_min)
+        g["valeur"] = g["z"].clip(-3, 3)
+        g["classe"] = classer(g["valeur"], config.classes).astype("Int64")
+        g["indice"] = nom
+        morceaux.append(g)
+    if not morceaux:
+        return pd.DataFrame(columns=COLONNES_ZONE)
+    z = pd.concat(morceaux, ignore_index=True)
+    sans_valeur = ~z["publie"].to_numpy() | z["valeur"].isna().to_numpy()
+    for colonne in ("valeur", "rang"):
+        z.loc[sans_valeur, colonne] = np.nan
+    z.loc[sans_valeur, "classe"] = pd.NA
+    details = []
+    for brut, attendues, publie, n_classes, valeur, provisoire in zip(
+        z["brut"].to_numpy(dtype=float),
+        z["n_attendues"].to_numpy(dtype=int),
+        z["publie"].to_numpy(dtype=bool),
+        z["n_classes"].to_numpy(dtype=int),
+        z["valeur"].to_numpy(dtype=float),
+        z["provisoire"].to_numpy(dtype=bool),
+        strict=True,
+    ):
+        d_: dict[str, Any] = {
+            "moyenne": None if np.isnan(brut) else round(float(brut), 4),
+            "n_classes_attendues": int(attendues),
+        }
+        if not publie:
+            d_["motif"] = "couverture insuffisante" if n_classes else "aucune classe publiée"
+        elif np.isnan(valeur):
+            d_["motif"] = "référence insuffisante"
+        if provisoire and stat.mois_en_cours_provisoire:
+            d_["provisoire"] = True
+        details.append(detail_json(d_))
+    z["detail"] = details
+    sortie = pd.DataFrame(
+        {
+            "zone_id": z["zone_id"],
+            "mois": z["mois"],
+            "indice": z["indice"],
+            "valeur_brute": z["brut"],
+            "rang": z["rang"],
+            "n_annees_ref": z["n_annees_ref"].astype("Int64"),
+            "valeur": z["valeur"],
+            "classe": z["classe"],
+            "couverture_pct": z["couverture_pct"].round(2),
+            "n_classes": z["n_classes"].astype(int),
+            "hors_reference": z["hors_reference"],
+            "detail": z["detail"],
+            "version_methodo": config.projet.satellite.version_methodo,
+        }
+    )
+    return sortie.sort_values(["indice", "zone_id", "mois"], ignore_index=True)[COLONNES_ZONE]
+
+
+def calculer(config: Config) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Écrit `satellite_mois.parquet` et `satellite_zone.parquet` ; renvoie les deux tables."""
     table = construire(config)
+    zones = indice_zone(config, table)
     sortie = dossier_satellite(config)
     sortie.mkdir(parents=True, exist_ok=True)
     table.to_parquet(sortie / "satellite_mois.parquet", index=False)
-    return table
+    zones.to_parquet(sortie / "satellite_zone.parquet", index=False)
+    return table, zones

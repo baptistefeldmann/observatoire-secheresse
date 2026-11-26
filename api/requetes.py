@@ -213,6 +213,27 @@ WHERE emprise = :zone_id AND indice = :indice AND classe_ocs = :classe_ocs
 ORDER BY mois
 """
 
+# Indice de stress de la végétation par zone (D20) : `idx.satellite_zone`. `valeur_brute` est la
+# moyenne pondérée des valeurs des classes, avant restandardisation sur la référence de la zone.
+SATELLITE_ZONE_COLONNES = """
+       valeur_brute, rang, n_annees_ref, valeur, classe, couverture_pct, n_classes, hors_reference,
+       detail->>'motif' AS motif, (detail->>'provisoire')::boolean AS provisoire
+"""
+
+SATELLITE_ZONES_DU_MOIS = f"""
+SELECT zone_id, indice,{SATELLITE_ZONE_COLONNES}
+FROM idx.satellite_zone
+WHERE mois = :mois
+ORDER BY zone_id, indice
+"""
+
+SATELLITE_ZONE_SERIE = f"""
+SELECT mois, indice,{SATELLITE_ZONE_COLONNES}
+FROM idx.satellite_zone
+WHERE zone_id = :zone_id AND mois BETWEEN :debut AND :fin
+ORDER BY indice, mois
+"""
+
 SATELLITE_TENDANCE = """
 SELECT marais, n_hivers, premier_hiver, dernier_hiver, mediane_ha, pente_ha_par_an,
        pente_ic95_bas, pente_ic95_haut, tau_kendall, p_kendall

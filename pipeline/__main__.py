@@ -174,9 +174,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.commande == "satellite":
         from pipeline.indices import satellite
 
-        sat_mois = satellite.calculer(config)
+        sat_mois, sat_zone = satellite.calculer(config)
         print(f"satellite_mois : {len(sat_mois)} lignes")
         print(sat_mois.groupby("indice").size().to_string())
+        print(f"satellite_zone : {len(sat_zone)} lignes")
+        print(sat_zone.groupby("indice").size().to_string())
         return 0
     if args.commande == "composites-controle":
         from pipeline.indices import derive

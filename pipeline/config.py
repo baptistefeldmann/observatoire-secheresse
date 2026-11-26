@@ -300,6 +300,21 @@ class StatistiquesSatellite(_Modele):
     pixels_min_groupe: int = Field(ge=1)  # taille minimale (pixels) d'un groupe zone × classe (D18)
 
 
+class IndiceZone(_Modele):
+    """Indice de stress de la végétation par zone : fusion des classes d'occupation du sol (D20)."""
+
+    indice: Literal["ndvi", "ndmi"]  # indice dont on fusionne les valeurs centrées réduites
+    mois: list[int] = Field(min_length=1)  # mois civils publiés (saison de végétation)
+    couverture_min_pct: float = Field(gt=0, le=100)  # part du poids des classes de la zone présente
+
+    @field_validator("mois")
+    @classmethod
+    def _mois_valides(cls, valeur: list[int]) -> list[int]:
+        if any(m < 1 or m > 12 for m in valeur) or len(set(valeur)) != len(valeur):
+            raise ValueError("mois compris entre 1 et 12, sans doublon")
+        return valeur
+
+
 class Satellite(_Modele):
     """Brique satellite (V2), hors composite : version de méthode propre (D15)."""
 
@@ -307,6 +322,7 @@ class Satellite(_Modele):
     crue: Crue
     composites: Composites
     statistiques: StatistiquesSatellite
+    indice_zone: IndiceZone
 
 
 class Projet(_Modele):

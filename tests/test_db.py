@@ -117,8 +117,21 @@ def test_reconstruction_depuis_data(config: Config, client: ClientHttp) -> None:
         }
     ).to_parquet(satellite.parent / "crue_tendance.parquet")  # fmt: skip
 
+    pd.DataFrame(  # indice de zone : global publié, forêts sans valeur (couverture)
+        {
+            "zone_id": ["ILE_NOIRMOUTIER", "ILE_NOIRMOUTIER"], "mois": ["2025-07", "2025-07"],
+            "indice": ["global", "foret"], "valeur_brute": [-0.6, None], "rang": [2.0, None],
+            "n_annees_ref": pd.array([8, pd.NA], dtype="Int64"), "valeur": [-0.9, None],
+            "classe": pd.array([2, pd.NA], dtype="Int64"), "couverture_pct": [100.0, 20.0],
+            "n_classes": [10, 1], "hors_reference": [False, False],
+            "detail": ['{"n_classes_attendues": 10}', '{"motif": "couverture insuffisante"}'],
+            "version_methodo": ["D20", "D20"],
+        }
+    ).to_parquet(satellite.parent / "satellite_zone.parquet")  # fmt: skip
+
     effectifs = chargement.reconstruire(config, base)
     assert effectifs[chargement.PROJETS_QGIS] == 1
+    assert effectifs["idx.satellite_zone"] == 2
     assert effectifs["idx.satellite_mois"] == 2
     assert effectifs["idx.crue_tendance"] == 2
     assert effectifs["ref.zone"] == 1

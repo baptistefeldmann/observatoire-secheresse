@@ -655,6 +655,29 @@ Avec 1 date, le mois le plus touché est février (10 % non publié à 75 %).
 
 Marais poitevin : une relation positive (peu de crue, été plus sec), mais avec 9 étés et 14 comparaisons (seuil corrigé de 0,004), **aucun résultat n'est significatif** ; la crue d'hiver ne dit pas mieux l'été que le composite hydrologique (ρ du même ordre), qui suit le temps général. Marais breton : rien. Les semaines sous restriction saturent (13 semaines presque chaque été) : elles ne séparent pas les années. **L'hypothèse n'est ni confirmée ni infirmée : la série est trop courte.**
 
+### 4.7 Indice de stress de la végétation par zone : fusion des classes (V2.5, 2026-11-26)
+
+Script jetable : `docs/spikes/v2_0/p3_indice_zone.py`. Entrée : les valeurs centrées réduites publiées de chaque zone × classe (`satellite_mois.parquet`, D18). Fusion : moyenne pondérée des valeurs des classes de la zone, puis **restandardisation sur la référence 2018-2025 de la zone** (rang de Gringorten, comme D10 pour le composite), au moins 6 années. Une zone-mois est publiée si les classes présentes pèsent au moins 50 % du poids de la zone. Confrontation, de mai à octobre : corrélation de rang avec le composite hebdomadaire moyenné par mois, AUC face au niveau d'arrêté du mois (probabilité qu'un mois sous restriction soit plus sec qu'un mois sans), 10 zones à arrêtés.
+
+| Option | publié (mai-oct) | ρ composite | AUC ≥ vigilance | AUC ≥ alerte | été 2021 | été 2022 | été 2026 |
+|---|---|---|---|---|---|---|---|
+| NDVI / surface | 88,7 % | 0,64 | 0,699 | 0,682 | +0,94 | −1,10 | −0,99 |
+| NDMI / surface | 88,7 % | 0,65 | 0,690 | 0,655 | +1,07 | −1,23 | −0,95 |
+| **moyenne NDVI-NDMI / surface** | 88,7 % | **0,67** | **0,702** | 0,670 | +1,01 | −1,20 | −1,04 |
+| moyenne / poids égaux | 89,4 % | 0,62 | 0,696 | 0,680 | +1,19 | −1,03 | −1,10 |
+| moyenne / forêt 50 %, cultures 50 % | 90,9 % | 0,58 | 0,673 | 0,672 | +1,15 | −0,96 | −1,09 |
+| moyenne / forêts seules | 89,0 % | 0,35 | 0,580 | 0,586 | +1,06 | −0,43 | −0,83 |
+| moyenne / cultures et prairies seules | 89,8 % | 0,67 | 0,688 | 0,659 | +0,90 | −1,19 | −0,95 |
+| *repère : composite hebdomadaire mensualisé* | | | 0,800 | 0,753 | | | |
+
+- **Les années ressortent bien** : 2021 humide (+0,9 à +1,2), 2022 et 2026 secs (−1,0 à −1,2), 2025 proche de la normale.
+- **Accord avec les arrêtés plus faible que le composite** (AUC 0,70 contre 0,80) : attendu, la végétation réagit au sol et à la pluie avec un décalage, et un arrêté suit des débits et des nappes. L'indice apporte une information différente, il ne remplace pas le composite.
+- **Les différences entre options de pondération et d'indice sont petites** (≤ 0,03 d'AUC, ≤ 0,05 de ρ) devant le bruit de huit années de référence ; la surface est la plus proche du composite (ρ 0,67 contre 0,62 et 0,58).
+- **L'indice global est porté par les cultures et les prairies** : en Vendée continentale, elles pèsent de 79 à 96 % de la surface classée (forêts : 4 à 21 %, 8 % sur le département, hors Noirmoutier et Yeu : 64 % et 89 %). Les forêts seules s'accordent mal avec les arrêtés (ρ 0,35, AUC 0,58) : leur signal est plus lent, il ne se lit pas sur le mois.
+- **Couverture minimale** : 30, 50 ou 75 % du poids donnent la même AUC (0,702 à 0,707) ; publié de 78 % à 70 % des zone-mois.
+- **Décision (2026-11-26, D20)** : l'utilisateur retient le **NDMI seul**, pondéré par la surface, trois indices (global, forêts, cultures et prairies), de avril à octobre, hors composite. Avec le NDMI : forêts seules ρ 0,37 et AUC 0,599 (vigilance) ; cultures seules ρ 0,65 et AUC 0,681.
+- **Publication selon le mois** (moyenne / surface, 50 %) : juin à août 96 à 99 %, mai 88 %, septembre 90 %, mars et avril 81 à 83 %, octobre 62 %, novembre 67 %, décembre 26 %, janvier 53 %, février 32 %. Par zone de mai à octobre : de 98 % (Noirmoutier, Côtiers vendéens, Maines) à 69 % (Bocage vendéen), 78 à 80 % (Sud-Vendée, Marais poitevin, Sèvre nantaise).
+
 ## 5. Conséquences pour l'architecture
 
 1. **Q9 est reprise** : pas de seuil fixe sur VV. Méthode retenue pour la suite : **détection par changement** (VV d'hiver inférieur de 3 dB à la médiane d'été du même pixel et de la même orbite, **et** VV ≤ −16 dB ; pixels déjà sombres en été écartés), **filtre spatial** (médiane 3 × 3, taches de moins de 10 pixels supprimées). Mesures : eau libre du déversoir à F1 de 0,81 et précision de 0,92 ; bruit d'été de 15 à 204 ha (section 3.7). Sentinel-2 valide l'eau libre, **pas les prairies inondées** (section 3.6) : il faut une autre vérité de terrain pour le marais mouillé. **Sur les trois fenêtres de contrôle, l'utilisateur confirme que le radar détecte bien de l'eau** (section 3.6) : la méthode est retenue pour les prairies inondées, avec les mesures face à Sentinel-2 lues comme des bornes basses.

@@ -27,6 +27,11 @@ IndiceZone = Literal["composite", "spi_1", "spi_3", "spi_6", "ips", "debit", "on
 MOTIF_MOIS = r"^\d{4}-(0[1-9]|1[0-2])$"
 MoisSatellite = Annotated[str, Query(pattern=MOTIF_MOIS, description="Mois civil, ex. 2026-07")]
 IndiceSatellite = Literal["ndvi", "ndmi"]
+INDICES_ZONE = {  # indice de stress de la zone (D20) -> libellé
+    "global": "Global (toutes les classes)",
+    "foret": "Forêts",
+    "culture": "Cultures et prairies",
+}
 Source = Literal["piezo", "hydro", "onde", "retenue"]
 PREMIERE, DERNIERE = "0000-W01", "9999-W53"
 
@@ -273,6 +278,11 @@ def satellite(base: Base, cfg: Configuration) -> dict[str, Any]:
         "mois": [m["mois"] for m in mois],
         "provisoires": [m["mois"] for m in mois if m["provisoire"]],
         "classes_ocs": _classes_ocs(cfg),
+        "indice_zone": {
+            "indice": cfg.projet.satellite.indice_zone.indice,
+            "mois": cfg.projet.satellite.indice_zone.mois,
+            "indices": [{"id": i, "nom": n} for i, n in INDICES_ZONE.items()],
+        },
         "marais": [{"id": m.id, "nom": m.nom} for m in crue.marais],
         "references": {
             "ndvi_ndmi": {"debut": reference.sentinel2.debut, "fin": reference.sentinel2.fin},
@@ -286,12 +296,14 @@ def satellite_mois(
     base: Base,
     mois: Annotated[str, Path(pattern=MOTIF_MOIS, description="Ex. 2026-07")],
 ) -> dict[str, Any]:
-    """Une ligne par zone, indice et classe d'occupation du sol. Sans valeur (`valeur` vide),
-    `motif` dit pourquoi : pixels valides ou référence insuffisants, groupe trop petit."""
+    """`lignes` : une ligne par zone, indice et classe d'occupation du sol. Sans valeur (`valeur`
+    vide), `motif` dit pourquoi : pixels valides ou référence insuffisants, groupe trop petit.
+    `zones` : l'indice de stress de la végétation de chaque zone (D20), de avril à octobre."""
     lignes = _lignes(base, requetes.SATELLITE_DU_MOIS, mois=mois)
     if not lignes:
         raise HTTPException(404, f"aucune donnée satellite pour {mois}")
-    return {"mois": mois, "lignes": lignes}
+    zones = _lignes(base, requetes.SATELLITE_ZONES_DU_MOIS, mois=mois)
+    return {"mois": mois, "lignes": lignes, "zones": zones}
 
 
 @app.get("/satellite/zones/{zone_id}/series", summary="Série mensuelle d'une zone et d'une classe")
@@ -317,6 +329,28 @@ def satellite_serie(
         "zone_id": zone_id, "libelle": zone[0]["libelle"], "indice": indice,
         "classe_ocs": classe_ocs, "points": points,
     }  # fmt: skip
+
+
+@app.get(
+    "/satellite/zones/{zone_id}/indice", summary="Indice de stress de la végétation d'une zone"
+)
+def satellite_indice_zone(
+    base: Base,
+    zone_id: Annotated[str, Path(description="Identifiant de zone, ex. SUD_VENDEE")],
+    debut: MoisSatellite = "0000-01",
+    fin: MoisSatellite = "9999-12",
+) -> dict[str, Any]:
+    """Série mensuelle des trois indices de la zone (global, forêts, cultures et prairies) :
+    moyenne des valeurs centrées réduites du NDMI des classes, pondérée par la surface, puis
+    restandardisée sur la référence de la zone (D20) ; publiée d'avril à octobre."""
+    zone = _lignes(base, requetes.ZONE, zone_id=zone_id)
+    if not zone:
+        raise HTTPException(404, f"zone inconnue : {zone_id}")
+    points = _lignes(base, requetes.SATELLITE_ZONE_SERIE, zone_id=zone_id, debut=debut, fin=fin)
+    series: dict[str, list[dict[str, Any]]] = {i: [] for i in INDICES_ZONE}
+    for p in points:
+        series[p["indice"]].append({k: v for k, v in p.items() if k != "indice"})
+    return {"zone_id": zone_id, "libelle": zone[0]["libelle"], "series": series}
 
 
 @app.get("/satellite/crue", summary="Surface de crue des marais, de décembre à mars")

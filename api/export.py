@@ -74,7 +74,7 @@ PAGES = ("index.html", "satellite.html")
 SCRIPTS = ("app.js", "satellite.js", "commun.js")
 PROPRIETES_SATELLITE = (
     "valeur_brute", "rang", "n_annees_ref", "valeur", "classe", "pct_valides", "hors_reference",
-    "mediane", "mediane_ref", "motif", "provisoire",
+    "mediane", "mediane_ref", "motif", "provisoire", "couverture_pct", "n_classes",
 )  # fmt: skip
 
 
@@ -112,8 +112,13 @@ def exporter_satellite(donnees: Path, client: TestClient, tailles: dict[str, int
     for mois in sorted(meta["mois"]):
         reponse = client.get(f"/satellite/mois/{mois}")
         reponse.raise_for_status()
+        donnees_mois = reponse.json()
         lignes = []
-        for ligne in reponse.json()["lignes"]:
+        for ligne in donnees_mois["zones"]:  # indice de stress de la zone (D20), sans classe
+            propres = garder(ligne, PROPRIETES_SATELLITE)
+            lignes.append({k: ligne[k] for k in ("zone_id", "indice")} | propres)
+            series[ligne["zone_id"]]["zone"][ligne["indice"]].append({"mois": mois} | propres)
+        for ligne in donnees_mois["lignes"]:
             propres = garder(ligne, PROPRIETES_SATELLITE)
             cle = {k: ligne[k] for k in ("zone_id", "indice", "classe_ocs")}
             lignes.append(cle | garder(ligne, ("n_pixels",)) | propres)

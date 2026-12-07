@@ -1,4 +1,4 @@
-.PHONY: help install classes crue crue-mois composites composites-controle satellite dvc-auth up down db-roles referentiels ingest reference indices validation hebdo qgis site pages db-rebuild config test test-db lint format
+.PHONY: help install classes crue crue-mois composites composites-controle satellite satellite-maj dvc-auth up down db-roles referentiels ingest reference indices validation hebdo qgis site pages db-rebuild config test test-db lint format
 
 PIPELINE = uv run python -m pipeline
 
@@ -55,6 +55,18 @@ composites-controle:  ## [V2] Qualité et dérive radiométrique des composites 
 
 satellite:  ## [V2.3, V2.5] Agrégats zone x classe x mois et indice de stress par zone -> data/satellite/satellite_mois.parquet, satellite_zone.parquet (sans réseau)
 	$(PIPELINE) satellite
+
+satellite-maj:  ## [V2] Mise à jour mensuelle du satellite : crue, composites, contrôle, agrégats (réseau, reprenable)
+	$(PIPELINE) crue
+	$(PIPELINE) crue-mois
+	$(PIPELINE) composites
+	$(PIPELINE) composites-controle
+	$(PIPELINE) satellite
+	@echo ""
+	@echo "Satellite à jour dans data/satellite/. Reste, à lancer vous-même :"
+	@echo "  dvc add data/satellite   puis   git add data/satellite.dvc data/.gitignore   et commit"
+	@echo "  make up && make db-rebuild   (PostGIS et API)"
+	@echo "  make pages                   (site public)"
 
 indices:  ## Indices hebdomadaires de tout l'historique -> data/indices/
 	$(PIPELINE) indices

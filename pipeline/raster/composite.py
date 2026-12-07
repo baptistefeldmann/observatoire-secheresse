@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+from calendar import monthrange
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -32,6 +33,7 @@ from numpy.typing import NDArray
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from pipeline import referentiels
+from pipeline.calendrier import est_finalise
 from pipeline.config import ClasseCulture, ClasseForet, Config
 from pipeline.raster.classes import chemin_classes
 from pipeline.raster.cog import ecrire_cog, lire_cog
@@ -368,11 +370,14 @@ def _derive(plans: pd.DataFrame, suivi: SuiviMois) -> pd.DataFrame:
 # --- Fichiers -----------------------------------------------------------------------------------
 
 
-def _termine(dossier: Path, complet: bool, version: str) -> bool:
-    rapport = dossier / "rapport.json"
-    if not (complet and rapport.is_file()):
+def _termine(dossier: Path, version: str) -> bool:
+    """Mois déjà écrit en entier (`complet`) avec la version courante des composites ; un mois
+    écrit alors qu'il était en cours est recalculé tant qu'il n'a pas été refait complet."""
+    chemin = dossier / "rapport.json"
+    if not chemin.is_file():
         return False
-    return bool(json.loads(rapport.read_text(encoding="utf-8")).get("version") == version)
+    rapport = json.loads(chemin.read_text(encoding="utf-8"))
+    return bool(rapport.get("complet") is True and rapport.get("version") == version)
 
 
 def _ecrire(
@@ -421,6 +426,10 @@ def _ecrire(
     return dossier
 
 
+def fin_de_mois(annee: int, mois: int) -> date:
+    return date(annee, mois, monthrange(annee, mois)[1])
+
+
 def mois_a_calculer(debut: int, aujourd_hui: date) -> list[tuple[int, int]]:
     """Tous les mois de `debut` au mois en cours inclus."""
     return [
@@ -442,7 +451,8 @@ def construire(
 ) -> list[Path]:
     """Composites mensuels de 2018 (début de `periode_reference.sentinel2`) au mois en cours.
 
-    Reprenable : un mois terminé déjà écrit est conservé ; le mois en cours est recalculé."""
+    Reprenable : un mois écrit complet est conservé ; le mois en cours, et le précédent tant que
+    `delai_finalisation_jours` ne sont pas écoulés, sont recalculés à chaque appel."""
     debut = config.projet.periode_reference.sentinel2.debut
     source = config.sources.sentinel2
     territoire_geom = referentiels.emprise(config)
@@ -452,11 +462,11 @@ def construire(
     for annee, mois in mois_a_calculer(debut, aujourd_hui):
         if (annees and annee not in annees) or (mois_choisis and mois not in mois_choisis):
             continue
-        complet = (annee, mois) < (aujourd_hui.year, aujourd_hui.month)
+        complet = est_finalise(
+            fin_de_mois(annee, mois), aujourd_hui, config.projet.satellite.delai_finalisation_jours
+        )
         dossier = dossier_mois(config, annee, mois)
-        if not actualiser and _termine(
-            dossier, complet, config.projet.satellite.composites.version
-        ):
+        if not actualiser and _termine(dossier, config.projet.satellite.composites.version):
             continue
         recherche = sentinel2.chercher(config, grille, annee, mois, catalogue)
         if not recherche.scenes:

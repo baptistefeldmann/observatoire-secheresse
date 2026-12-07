@@ -1,6 +1,6 @@
 outs:
-- md5: 78037b9b706a900e75bf85371998a740.dir
-  size: 1687134
+- md5: bbbdc6e8c78aa080311ccddcc31847ca.dir
+  size: 1686663
   nfiles: 12
   hash: md5
   path: satellite

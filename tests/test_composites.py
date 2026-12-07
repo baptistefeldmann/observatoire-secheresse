@@ -4,7 +4,8 @@ reprise. Sentinel-2 est simulé : aucun test ne touche au réseau."""
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+import shutil
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -274,16 +275,57 @@ def test_reprise_et_recalcul_du_mois_en_cours(
     assert second.etat["appels"] == 0  # mois terminé : conservé
     composite.construire(config_comp, AUJOURD_HUI, [2022], [7], True, _catalogue_juillet(), second)
     assert second.etat["appels"] > 0
-    en_cours = _lecteur()
+    # le mois en cours est recalculé à chaque appel (voir aussi le test suivant)
+    shutil.rmtree(composite.dossier_mois(config_comp, 2022, 7))
+    for _ in range(2):
+        en_cours = _lecteur()
+        composite.construire(
+            config_comp,
+            date(2022, 7, 20),
+            [2022],
+            [7],
+            catalogue=_catalogue_juillet(),
+            lecteur=en_cours,
+        )
+        assert en_cours.etat["appels"] > 0
+
+
+def test_mois_ecrit_en_cours_refait_une_fois_clos(
+    config_comp: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Un mois écrit pendant qu'il courait (ou avant la fin du délai) n'est jamais tenu pour
+    terminé : il est refait au premier appel qui le trouve clos, puis conservé."""
+    _territoire(monkeypatch)
+    dossier = composite.dossier_mois(config_comp, 2022, 7)
+    pendant = _lecteur()
+    composite.construire(
+        config_comp, date(2022, 7, 20), [2022], [7], catalogue=_catalogue_juillet(), lecteur=pendant
+    )
+    assert json.loads((dossier / "rapport.json").read_text(encoding="utf-8"))["complet"] is False
+    delai = config_comp.projet.satellite.delai_finalisation_jours
+    sans_attendre = _lecteur()  # fin de mois passée, mais le délai de finalisation court
     composite.construire(
         config_comp,
-        date(2022, 7, 20),
+        date(2022, 8, 1),
         [2022],
         [7],
         catalogue=_catalogue_juillet(),
-        lecteur=en_cours,
+        lecteur=sans_attendre,
     )
-    assert en_cours.etat["appels"] > 0  # le mois en cours est recalculé à chaque appel
+    assert sans_attendre.etat["appels"] > 0
+    assert json.loads((dossier / "rapport.json").read_text(encoding="utf-8"))["complet"] is False
+    clos = _lecteur()
+    jour = date(2022, 7, 31) + timedelta(days=delai + 1)
+    composite.construire(
+        config_comp, jour, [2022], [7], catalogue=_catalogue_juillet(), lecteur=clos
+    )
+    assert clos.etat["appels"] > 0
+    assert json.loads((dossier / "rapport.json").read_text(encoding="utf-8"))["complet"] is True
+    apres = _lecteur()
+    composite.construire(
+        config_comp, jour, [2022], [7], catalogue=_catalogue_juillet(), lecteur=apres
+    )
+    assert apres.etat["appels"] == 0
 
 
 def test_lecture_corrompue_relue(config_comp: Config, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -319,6 +319,9 @@ class Satellite(_Modele):
     """Brique satellite (V2), hors composite : version de méthode propre (D15)."""
 
     version_methodo: str = Field(min_length=1)
+    # Jours après la fin d'un mois (composites) ou d'une année (crue) avant de le tenir pour
+    # complet : les scènes arrivent au catalogue avec du retard. Avant, il est recalculé.
+    delai_finalisation_jours: int = Field(default=7, ge=0)
     crue: Crue
     composites: Composites
     statistiques: StatistiquesSatellite

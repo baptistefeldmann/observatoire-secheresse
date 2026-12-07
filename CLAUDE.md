@@ -38,6 +38,7 @@ make crue          # [V2] surface de crue Sentinel-1 par passage -> data/satelli
 make crue-mois     # [V2] crue par mois et tendance d'hiver -> data/satellite/ (sans réseau)
 make composites    # [V2] NDVI et NDMI mensuels de Sentinel-2 -> rasters/mensuel/ (réseau, plusieurs heures, reprenable)
 make satellite     # [V2.3, V2.5] agrégats zone x classe x mois, rang ; indice de stress par zone -> data/satellite/satellite_mois.parquet, satellite_zone.parquet (sans réseau)
+make satellite-maj # [V2] mise à jour mensuelle : crue, composites du mois en cours, contrôle, agrégats (réseau, reprenable ; ensuite dvc add, make db-rebuild, make pages à la main)
 make composites-controle  # [V2] qualité et dérive radiométrique des composites -> data/satellite/ (sans réseau)
 make validation    # indices confrontés aux arrêtés sécheresse (VigiEau) -> docs/validation.md
 make hebdo         # job hebdomadaire

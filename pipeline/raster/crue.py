@@ -16,6 +16,7 @@ qu'une fois.
 
 from __future__ import annotations
 
+import json
 import logging
 import warnings
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ import pandas as pd
 from numpy.typing import NDArray
 from scipy import ndimage as ndi
 
+from pipeline.calendrier import est_finalise
 from pipeline.config import Config, Detection, Marais
 from pipeline.raster.cog import ecrire_cog, lire_cog
 from pipeline.raster.grille import Grille
@@ -241,6 +243,24 @@ def chemin_passages(config: Config, marais: Marais, annee: int) -> Path:
     return dossier_crue(config) / "passages" / f"passages_{annee}_{marais.id}.parquet"
 
 
+def _calcule_le(sortie: Path) -> date:
+    """Jour du calcul d'un fichier de passages : celui noté à côté, à défaut sa date de
+    modification (fichiers écrits avant la note)."""
+    note = sortie.with_suffix(".json")
+    if note.is_file():
+        return date.fromisoformat(json.loads(note.read_text(encoding="utf-8"))["calcule_le"])
+    return date.fromtimestamp(sortie.stat().st_mtime)
+
+
+def passages_complets(config: Config, sortie: Path, annee: int) -> bool:
+    """Fichier de passages calculé quand l'année était close (année finie depuis le délai) :
+    les passages de décembre y sont tous. Sinon l'année est à recalculer."""
+    if not sortie.is_file():
+        return False
+    delai = config.projet.satellite.delai_finalisation_jours
+    return est_finalise(date(annee, 12, 31), _calcule_le(sortie), delai)
+
+
 def _charger_reference(chemin: Path | None) -> NDArray[np.float32] | None:
     if chemin is None or not chemin.is_file():
         return None
@@ -326,7 +346,8 @@ def construire(
     catalogue: object = None,
 ) -> Path:
     """Crue de tous les passages 2015 à l'année en cours, par marais. Reprenable : une année
-    complète déjà calculée est conservée ; l'année en cours est recalculée à chaque appel."""
+    calculée une fois close (délai de finalisation écoulé) est conservée ; l'année en cours, et
+    la précédente tant que le délai court, sont recalculées à chaque appel."""
     crue = config.projet.satellite.crue
     debut = config.projet.periode_reference.sentinel1.debut
     marais_choisis = [m for m in crue.marais if identifiants is None or m.id in identifiants]
@@ -344,10 +365,13 @@ def construire(
         }
         for annee in annees or range(debut, aujourd_hui.year + 1):
             sortie = chemin_passages(config, marais, annee)
-            if sortie.is_file() and annee < aujourd_hui.year:
+            if passages_complets(config, sortie, annee):
                 continue
             passages = calculer_passages(config, marais, annee, refs, domaine, catalogue)
             sortie.parent.mkdir(parents=True, exist_ok=True)
             passages.to_parquet(sortie, index=False)
+            sortie.with_suffix(".json").write_text(
+                json.dumps({"calcule_le": aujourd_hui.isoformat()}), encoding="utf-8"
+            )
             log.info("%s %d : %d lignes", marais.id, annee, len(passages))
     return fusionner_passages(config)

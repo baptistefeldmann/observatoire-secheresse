@@ -3,7 +3,7 @@ surfaces par régime, reprise. Sentinel-1 est simulé : aucun test ne touche au 
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -238,6 +238,31 @@ def test_chaine_complete(config_crue: Config, monkeypatch: pytest.MonkeyPatch) -
     crue.construire(config_crue, AUJOURD_HUI, ["marais_poitevin"])
     assert appels == ["recherche 2026-01-01", "lecture 3"]
     assert pd.read_parquet(chemin).equals(table)
+
+
+def test_annee_ecrite_en_cours_refaite_une_fois_close(
+    config_crue: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L'année en cours, puis l'année finie dont le délai court, sont recalculées ; décembre
+    n'est donc jamais perdu. Une année calculée une fois close est conservée."""
+    _ecrire_domaine(config_crue)
+    appels = _faux_sentinel1(monkeypatch)
+    delai = config_crue.projet.satellite.delai_finalisation_jours
+    crue.construire(config_crue, AUJOURD_HUI, ["marais_poitevin"], [2026])
+    note = crue.chemin_passages(
+        config_crue, config_crue.projet.satellite.crue.marais[0], 2026
+    ).with_suffix(".json")
+    assert note.is_file()
+    appels.clear()
+    crue.construire(config_crue, date(2027, 1, 3), ["marais_poitevin"], [2026])
+    assert "recherche 2026-01-01" in appels  # année finie, mais le délai court : recalculée
+    appels.clear()
+    clos = date(2026, 12, 31) + timedelta(days=delai + 1)
+    crue.construire(config_crue, clos, ["marais_poitevin"], [2026])
+    assert "recherche 2026-01-01" in appels  # calculée avant la clôture : refaite une fois
+    appels.clear()
+    crue.construire(config_crue, clos, ["marais_poitevin"], [2026])
+    assert "recherche 2026-01-01" not in appels  # calculée une fois close : conservée
 
 
 def test_marais_inconnu(config_crue: Config) -> None:

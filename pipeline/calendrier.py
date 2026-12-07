@@ -23,3 +23,9 @@ def dimanche(semaine: str) -> date:
 def derniere_semaine_complete(aujourd_hui: date) -> str:
     """Semaine ISO dont le dimanche est passé (le dimanche même, la journée n'est pas finie)."""
     return libelle_semaine(aujourd_hui - timedelta(days=aujourd_hui.isoweekday()))
+
+
+def est_finalise(fin: date, aujourd_hui: date, delai_jours: int) -> bool:
+    """La période finie le `fin` est close pour les données : `delai_jours` se sont écoulés
+    depuis (les scènes satellite arrivent dans le catalogue avec du retard)."""
+    return aujourd_hui > fin + timedelta(days=delai_jours)

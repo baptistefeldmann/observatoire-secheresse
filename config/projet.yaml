@@ -113,6 +113,7 @@ chemins:
 # NDVI et NDMI : tout le département, par zone de `zones.yaml` et par classe de `nomenclature_ocs.yaml`.
 satellite:
   version_methodo: "D20"     # indépendant de `indices.version_methodo` (composite, D14)
+  delai_finalisation_jours: 7   # un mois ou une année n'est tenu pour complet que 7 jours après sa fin (retard du catalogue)
   statistiques:
     # Entrée des pixels dans les statistiques de zone × classe et publication (D17, V2.3)
     dates_min_pixel: 2           # dates valides minimum d'un pixel dans le mois

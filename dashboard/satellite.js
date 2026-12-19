@@ -320,8 +320,44 @@ function blocsCrue() {
     const [titre, ...reste] = blocGraphique(m.nom, (g) => grapheCrue(g, points), () => points.map((p) => [moisCourt(p.mois), nombre(p.valeur_brute, 0), nombre(p.mediane_ref, 0), rangTexte(p)]),
       ["Mois", "Surface (ha)", "Médiane de la référence (ha)", "Rang"], [1, 2]);
     blocs.push(titre, noteTendance(m.tendance), ...reste);
+    blocs.push(...blocsRegimes(m, points));
   }
   return blocs;
+}
+
+// Régimes hydrauliques de l'EPMP (Q14) : le détail sous le total, pour le Marais poitevin seulement.
+const REGIMES = [
+  ["mouille", "Mouillé", "#2a78d6"], ["intermediaire", "Intermédiaire", "#4aa89a"],
+  ["desseche", "Desséché", "#e3a23a"], ["autres", "Autres", "#9a9a96"],
+];
+
+function blocsRegimes(marais, points) {
+  const avec = points.filter((p) => p.regimes);
+  if (!avec.length) return [];
+  const [titre, ...reste] = blocGraphique(`${marais.nom} : par régime`, (g) => grapheRegimes(g, avec),
+    () => avec.map((p) => [moisCourt(p.mois), ...REGIMES.map(([cle]) => nombre(p.regimes[cle], 0))]),
+    ["Mois", ...REGIMES.map(([, nom]) => nom)], [1, 2, 3, 4]);
+  return [titre, el("p", { class: "note" },
+    "Surface par régime des grandes entités de l'Établissement public du Marais poitevin (EPMP), en hectares : marais mouillé, intermédiaire, desséché, et autres (le reste du domaine). La médiane de chaque régime est calculée séparément : leur somme peut s'écarter de quelques pourcents du total ci-dessus. Découpage de l'EPMP, dont la licence de réutilisation est en cours de confirmation."), ...reste];
+}
+
+function grapheRegimes(instance, points) {
+  instance.setOption({
+    animation: false, grid: { left: 52, right: 14, top: 40, bottom: 46 },
+    legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 12, itemHeight: 10, textStyle: { color: GRIS.texte } },
+    xAxis: { type: "category", data: points.map((p) => moisCourt(p.mois)), axisLabel: { color: GRIS.texte, rotate: 60, hideOverlap: true, fontSize: 10 }, axisLine: { lineStyle: { color: GRIS.axe } } },
+    yAxis: { type: "value", min: 0, axisLabel: { color: GRIS.texte, formatter: "{value} ha" }, splitLine: { lineStyle: { color: GRIS.grille } } },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: (params) => {
+      const p = points[params[0].dataIndex];
+      const somme = REGIMES.reduce((s, [cle]) => s + p.regimes[cle], 0);
+      return `<b>${echapper(moisLibelle(p.mois))}</b>` + REGIMES.map(([cle, nom]) => `<br>${echapper(nom)} : ${nombre(p.regimes[cle], 0)} ha`).join("")
+        + `<br>Somme : ${nombre(somme, 0)} ha · total publié : ${nombre(p.valeur_brute, 0)} ha`;
+    } },
+    series: REGIMES.map(([cle, nom, couleur]) => ({
+      name: nom, type: "bar", stack: "regimes", barMaxWidth: 14, color: couleur, itemStyle: { color: couleur },
+      data: points.map((p) => p.regimes[cle]),
+    })),
+  });
 }
 
 function noteTendance(t) {

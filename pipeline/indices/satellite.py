@@ -52,6 +52,12 @@ log = logging.getLogger(__name__)
 
 NDVI, NDMI, CRUE = "ndvi", "ndmi", "crue"
 MOIS_CRUE = (12, 1, 2, 3)  # D16 : seule la fenêtre d'hiver se lit
+REGIMES_CRUE = (
+    "mouille",
+    "intermediaire",
+    "desseche",
+    "autres",
+)  # colonnes `ha_<régime>` de crue_mois
 LARGEUR = 20001  # valeurs entières de −10000 à 10000 (indice × 10000)
 DECALAGE = 10000
 INDICES_ZONE = {  # indice de zone (D20) -> types de classes fusionnés
@@ -475,6 +481,25 @@ def _ndvi_ndmi(config: Config, agregats: pd.DataFrame) -> pd.DataFrame:
     return sortie
 
 
+def _regimes_crue(config: Config, c: pd.DataFrame) -> dict[tuple[str, str], dict[str, float]]:
+    """Surface de crue par régime de l'EPMP (ha, médiane des passages du mois, comme le total) par
+    (marais, mois). Vide pour un marais sans découpage (un seul bloc) ou si `publier_regimes` est
+    faux. Les médianes sont calculées régime par régime : leur somme s'écarte un peu du total."""
+    colonnes = {r: f"ha_{r}" for r in REGIMES_CRUE if f"ha_{r}" in c.columns}
+    if not config.projet.satellite.crue.publier_regimes or not colonnes:
+        return {}
+    avec = {m.id for m in config.projet.satellite.crue.marais if m.regimes}
+    sortie: dict[tuple[str, str], dict[str, float]] = {}
+    for z, mois, *valeurs in zip(
+        c["zone_id"], c["mois"], *[c[col] for col in colonnes.values()], strict=True
+    ):
+        if z in avec and not any(np.isnan(v) for v in valeurs):
+            sortie[(z, mois)] = {
+                r: round(float(v), 1) for r, v in zip(colonnes, valeurs, strict=True)
+            }
+    return sortie
+
+
 def _crue(config: Config, crue_mois: pd.DataFrame) -> pd.DataFrame:
     """Surfaces de crue de décembre à mars (ha) et rang parmi les années de référence."""
     ref = config.projet.periode_reference.sentinel1
@@ -486,6 +511,7 @@ def _crue(config: Config, crue_mois: pd.DataFrame) -> pd.DataFrame:
     c["publie"] = True
     c = c.rename(columns={"marais": "zone_id"}).reset_index(drop=True)
     classee = classer_serie(config, c, ["zone_id"], "surface_ha", (ref.debut, ref.fin), 5)
+    regimes = _regimes_crue(config, c)
     return pd.DataFrame(
         {
             "emprise": classee["zone_id"],
@@ -505,9 +531,16 @@ def _crue(config: Config, crue_mois: pd.DataFrame) -> pd.DataFrame:
                     {
                         "n_passages": int(n),
                         "mediane_ref": None if np.isnan(m) else round(float(m), 1),
+                        **({"regimes": regimes[(z, mois)]} if (z, mois) in regimes else {}),
                     }
                 )
-                for n, m in zip(classee["n_passages"], classee["mediane_ref"], strict=True)
+                for z, mois, n, m in zip(
+                    classee["zone_id"],
+                    classee["mois"],
+                    classee["n_passages"],
+                    classee["mediane_ref"],
+                    strict=True,
+                )
             ],
         }
     )

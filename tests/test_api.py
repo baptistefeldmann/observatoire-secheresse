@@ -138,7 +138,9 @@ def _satellite_synthetique(config: Config) -> None:
                                  "provisoire": True})),
         ligne("marais_poitevin", "2026-01", "crue", None, valeur_brute=907.9, rang=9.0,
               n_annees_ref=11, hors_reference=True,
-              detail=json.dumps({"mediane_ref": 505.4, "n_passages": 4})),
+              detail=json.dumps({"mediane_ref": 505.4, "n_passages": 4,
+                                 "regimes": {"mouille": 700.0, "intermediaire": 120.5,
+                                             "desseche": 70.0, "autres": 9.0}})),
     ]  # fmt: skip
     zone_indice = pd.DataFrame(  # indice de zone (D20) : global en juillet 2026, forêts sans valeur
         [
@@ -322,6 +324,9 @@ def test_satellite_serie_et_crue(client_base: TestClient) -> None:
         907.9,
         4,
     )
+    assert poitevin["points"][0]["regimes"] == {
+        "mouille": 700.0, "intermediaire": 120.5, "desseche": 70.0, "autres": 9.0,
+    }  # fmt: skip
 
 
 def test_page_statique_non_indexee() -> None:

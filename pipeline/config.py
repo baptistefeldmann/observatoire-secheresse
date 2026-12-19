@@ -253,6 +253,10 @@ class ReferenceCrue(_Modele):
 
 class Crue(_Modele):
     orbite_publiee: int = Field(ge=1)
+    # Publier la surface de crue par régime (couche de l'EPMP, licence à confirmer : Q17). À
+    # `false`, seuls les totaux sortent de `satellite_mois` ; retirer ensuite le détail du site
+    # avec `make satellite`, `make db-rebuild` puis `make pages`.
+    publier_regimes: bool = True
     detection: Detection
     reference: ReferenceCrue
     eau_permanente: EauPermanente

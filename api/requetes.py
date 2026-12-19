@@ -242,7 +242,8 @@ WHERE variante = :variante
 """
 
 SATELLITE_CRUE = f"""
-SELECT emprise AS marais, mois,{SATELLITE_COLONNES}, (detail->>'n_passages')::int AS n_passages
+SELECT emprise AS marais, mois,{SATELLITE_COLONNES}, (detail->>'n_passages')::int AS n_passages,
+       detail->'regimes' AS regimes
 FROM idx.satellite_mois
 WHERE indice = 'crue'
 ORDER BY emprise, mois

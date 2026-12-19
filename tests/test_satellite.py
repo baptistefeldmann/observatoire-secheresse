@@ -3,6 +3,7 @@ règles 2 et 3, surfaces de crue. Aucun raster réel : tableaux synthétiques.""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 
 import numpy as np
@@ -111,6 +112,45 @@ def test_crue_publiee_de_decembre_a_mars_seulement(config: Config) -> None:
     derniere = sortie[sortie["mois"] == "2025-12"].iloc[0]
     assert derniere["valeur_brute"] == 100 + 10 + 12 and derniere["rang"] == 11  # la plus haute
     assert bool(sortie.loc[sortie["mois"] == "2026-01", "hors_reference"].iloc[0])
+
+
+def _crue_avec_regimes() -> pd.DataFrame:
+    lignes = []
+    for marais, avec in (("marais_poitevin", True), ("marais_breton", False)):
+        for annee in range(2015, 2027):
+            for mois in (12, 1):
+                ligne = {
+                    "marais": marais, "variante": "fixe", "mois": f"{annee}-{mois:02d}",
+                    "surface_ha": 100.0, "n_passages": 3, "pct_valides": 100.0,
+                    "ha_mouille": 60.04 if avec else np.nan,
+                    "ha_intermediaire": 25.0 if avec else np.nan,
+                    "ha_desseche": 10.0 if avec else np.nan,
+                    "ha_autres": 4.0 if avec else np.nan,
+                }  # fmt: skip
+                lignes.append(ligne)
+    lignes[0]["ha_desseche"] = np.nan  # un mois à régimes incomplets : pas de détail
+    return pd.DataFrame(lignes)
+
+
+def test_crue_par_regime_du_marais_poitevin_seulement(config: Config) -> None:
+    sortie = satellite._crue(config, _crue_avec_regimes())
+    detail = sortie.assign(d=sortie["detail"].map(json.loads))
+    poitevin = detail[detail["emprise"] == "marais_poitevin"]
+    assert poitevin["d"].iloc[1]["regimes"] == {
+        "mouille": 60.0, "intermediaire": 25.0, "desseche": 10.0, "autres": 4.0,
+    }  # fmt: skip
+    assert "regimes" not in poitevin["d"].iloc[0]  # un régime manque ce mois-là
+    assert all("regimes" not in d for d in detail[detail["emprise"] == "marais_breton"]["d"])
+
+
+def test_crue_sans_regime_si_publication_retiree(config: Config) -> None:
+    """Licence de l'EPMP refusée (Q17) : le détail par régime disparaît de la table."""
+    crue = config.projet.satellite.crue.model_copy(update={"publier_regimes": False})
+    sat = config.projet.satellite.model_copy(update={"crue": crue})
+    projet = config.projet.model_copy(update={"satellite": sat})
+    sortie = satellite._crue(config.model_copy(update={"projet": projet}), _crue_avec_regimes())
+    assert not sortie["detail"].str.contains("regimes").any()
+    assert sortie["valeur_brute"].notna().any()  # les totaux restent
 
 
 def _regles(

@@ -140,6 +140,7 @@ satellite:
   crue:
     # Surface de crue, en hectares bruts (jamais un taux), sur les marais ci-dessous.
     orbite_publiee: 81       # Q18 : une seule orbite relative pour la série publiée
+    publier_regimes: true    # surface par régime de l'EPMP dans satellite_mois, API et site (Q14) ; false = retrait si la licence est refusée (Q17)
     detection:               # détection par changement (architecture_v2.md, 9.2)
       baisse_db: 3           # VV inférieur de 3 dB à la médiane d'été du même pixel et de la même orbite
       seuil_vv_db: -16       # et VV filtré inférieur à ce seuil

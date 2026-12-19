@@ -359,7 +359,9 @@ def satellite_crue(base: Base, cfg: Configuration) -> dict[str, Any]:
     mois parmi les mêmes mois de la référence (1 = le moins inondé) ; pas de classe ni de
     valeur centrée réduite. Hors période de référence : le rang compte la valeur en plus.
     `tendance` : pente de Theil-Sen des surfaces d'hiver (ha par an, intervalle à 95 %) et test
-    de Kendall (D16) ; vide si le calcul n'a pas eu lieu."""
+    de Kendall (D16) ; vide si le calcul n'a pas eu lieu. `regimes` (Marais poitevin seulement) :
+    surface par régime de l'EPMP (mouillé, intermédiaire, desséché, autres), médiane des passages
+    du mois pour chacun : leur somme s'écarte un peu du total."""
     lignes = _lignes(base, requetes.SATELLITE_CRUE)
     if not lignes:
         raise _aucune_donnee_satellite()
